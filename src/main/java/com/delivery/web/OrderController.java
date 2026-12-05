@@ -65,8 +65,11 @@ public class OrderController {
      * while this endpoint only filters "who may see the whole table".</p>
      */
     public void getAllOrders(Context ctx) {
-        if (requireSession(ctx).getRole() != Role.ADMIN) {
-            throw new AuthorizationException("Only administrators can list all orders");
+        // Operational staff only: admins audit the whole board, couriers need the
+        // order list to pick up deliveries. Clients must use their own history.
+        Role role = requireSession(ctx).getRole();
+        if (role != Role.ADMIN && role != Role.COURIER) {
+            throw new AuthorizationException("Only administrators and couriers can list all orders");
         }
         List<OrderDto> orders = orderService.getAllOrders().stream()
                 .map(this::toDto)
