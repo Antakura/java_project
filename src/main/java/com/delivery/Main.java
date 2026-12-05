@@ -19,6 +19,7 @@ import com.delivery.repository.OrderRepository;
 import com.delivery.repository.ProductRepository;
 import com.delivery.repository.RestaurantRepository;
 import com.delivery.repository.UserRepository;
+import com.delivery.security.PasswordHasher;
 import com.delivery.repository.impl.SqliteClientRepository;
 import com.delivery.repository.impl.SqliteCourierRepository;
 import com.delivery.repository.impl.SqliteDistrictRepository;
@@ -35,9 +36,6 @@ import com.delivery.strategy.DeliveryCostStrategy;
 import com.delivery.strategy.DeliveryCostStrategyFactory;
 import com.delivery.web.WebServer;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.List;
 
 /**
@@ -185,17 +183,21 @@ public class Main {
                 450.0, "https://placehold.co/300x200?text=California+Roll", true, sushi.getId()));
 
         // --- Users: 1 admin, 3 clients (each with a profile), 3 couriers (one per district).
-        // Passwords are demo-only; only SHA-256 hashes are stored.
-        User admin = new User("admin", sha256Hex("admin123"), Role.ADMIN);
+        // Passwords are demo-only; only salted SHA-256 hashes are stored.
+        // A fresh random salt is generated for EVERY user — identical passwords
+        // must not produce identical digests in the database.
+        PasswordHasher hasher = new PasswordHasher();
+        PasswordHasher.HashedPassword adminPw = hasher.hash("admin123");
+        User admin = new User("admin", adminPw.hashHex(), adminPw.saltHex(), Role.ADMIN);
         users.save(admin);
 
-        seedClient(users, clients, "Ivan Ivanov", "+7 900 111-22-33", "ул. Тверская, д. 1");
-        seedClient(users, clients, "Maria Petrova", "+7 900 222-33-44", "Ленинский пр-т, д. 5");
-        seedClient(users, clients, "Sergey Sokolov", "+7 900 333-44-55", "ул. Садовая, д. 12");
+        seedClient(users, clients, hasher, "Ivan Ivanov", "+7 900 111-22-33", "ул. Тверская, д. 1");
+        seedClient(users, clients, hasher, "Maria Petrova", "+7 900 222-33-44", "Ленинский пр-т, д. 5");
+        seedClient(users, clients, hasher, "Sergey Sokolov", "+7 900 333-44-55", "ул. Садовая, д. 12");
 
-        seedCourier(users, couriers, "Petr Kuryerov", central.getId());
-        seedCourier(users, couriers, "Oleg Dostavshchikov", suburb.getId());
-        seedCourier(users, couriers, "Anna Kurierova", outskirts.getId());
+        seedCourier(users, couriers, hasher, "Petr Kuryerov", central.getId());
+        seedCourier(users, couriers, hasher, "Oleg Dostavshchikov", suburb.getId());
+        seedCourier(users, couriers, hasher, "Anna Kurierova", outskirts.getId());
 
         System.out.println("Seed data created: 3 districts (neighbor graph), 3 restaurants, " +
                 "8 products, 1 admin, 3 clients, 3 couriers.");
@@ -203,35 +205,24 @@ public class Main {
 
     /** Creates a client user plus its 1:1 profile row. */
     private static void seedClient(UserRepository users, ClientRepository clients,
+                                   PasswordHasher hasher,
                                    String username, String phone, String address) {
-        User user = new User(username, sha256Hex("123456"), Role.CLIENT);
+        PasswordHasher.HashedPassword pw = hasher.hash("123456");
+        User user = new User(username, pw.hashHex(), pw.saltHex(), Role.CLIENT);
         users.save(user);
         clients.save(new Client(user.getId(), phone, address));
     }
 
     /** Creates a courier user plus its 1:1 profile row (district chosen, shift open). */
     private static void seedCourier(UserRepository users, CourierRepository couriers,
+                                    PasswordHasher hasher,
                                     String username, long districtId) {
-        User user = new User(username, sha256Hex("123456"), Role.COURIER);
+        PasswordHasher.HashedPassword pw = hasher.hash("123456");
+        User user = new User(username, pw.hashHex(), pw.saltHex(), Role.COURIER);
         users.save(user);
         Courier courier = new Courier(user.getId());
         courier.changeDistrict(districtId); // legal: not on shift yet
         courier.startShift();               // seeded "on duty" so the demo works out of the box
         couriers.save(courier);
-    }
-
-    /** SHA-256 hex digest — demonstration-level password hashing (no plain text in DB). */
-    private static String sha256Hex(String input) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] hash = digest.digest(input.getBytes(StandardCharsets.UTF_8));
-            StringBuilder hex = new StringBuilder(hash.length * 2);
-            for (byte b : hash) {
-                hex.append(String.format("%02x", b));
-            }
-            return hex.toString();
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 is not available on this JVM", e);
-        }
     }
 }

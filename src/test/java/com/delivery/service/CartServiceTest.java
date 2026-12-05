@@ -68,7 +68,8 @@ class CartServiceTest {
         cokeId = coke.getId();
         burgerId = burger.getId();
 
-        User user = new User("Ivan", "hash", Role.CLIENT);
+        // Tests don't verify passwords, so a dummy salt/hash pair is enough.
+        User user = new User("Ivan", "hash", "salt", Role.CLIENT);
         users.save(user);
         clients.save(new Client(user.getId(), "+79991234567", "Moscow, Arbat St, 1"));
         userId = user.getId();

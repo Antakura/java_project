@@ -107,14 +107,15 @@ class OrderServiceTest {
         productRepository.save(pepperoni);
         productRepository.save(burger);
 
-        adminUser = new User("admin", "hash", Role.ADMIN);
+        // Tests don't verify passwords, so a dummy salt/hash pair is enough.
+        adminUser = new User("admin", "hash", "salt", Role.ADMIN);
         userRepository.save(adminUser);
 
-        clientUser = new User("Ivan", "hash", Role.CLIENT);
+        clientUser = new User("Ivan", "hash", "salt", Role.CLIENT);
         userRepository.save(clientUser);
         clientRepository.save(new Client(clientUser.getId(), "+79991234567", ADDRESS));
 
-        courierUser = new User("Alex", "hash", Role.COURIER);
+        courierUser = new User("Alex", "hash", "salt", Role.COURIER);
         userRepository.save(courierUser);
         courier = new Courier(courierUser.getId());
         courier.changeDistrict(central.getId());

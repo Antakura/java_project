@@ -26,14 +26,15 @@ public class SqliteUserRepository extends AbstractSqliteRepository<User> impleme
 
     @Override
     protected String insertColumns() {
-        return "username, password_hash, role";
+        return "username, password_hash, password_salt, role";
     }
 
     @Override
     protected void bindFields(PreparedStatement ps, User user, int offset) throws SQLException {
         ps.setString(offset, user.getUsername());
         ps.setString(offset + 1, user.getPasswordHash());
-        ps.setString(offset + 2, user.getRole().getDbValue());
+        ps.setString(offset + 2, user.getPasswordSalt());
+        ps.setString(offset + 3, user.getRole().getDbValue());
     }
 
     @Override
@@ -41,6 +42,7 @@ public class SqliteUserRepository extends AbstractSqliteRepository<User> impleme
         User user = new User(
                 rs.getString("username"),
                 rs.getString("password_hash"),
+                rs.getString("password_salt"),
                 Role.fromDbValue(rs.getString("role")));
         user.assignId(rs.getLong("id"));
         return user;
