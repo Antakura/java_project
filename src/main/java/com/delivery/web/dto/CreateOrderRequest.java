@@ -2,7 +2,10 @@ package com.delivery.web.dto;
 
 /**
  * Checkout request: one restaurant's part of the cart becomes one order.
- * {@code userId} is the acting client's login id (the header selector value).
+ *
+ * <p>There is deliberately NO {@code userId} field here: the acting client is
+ * taken from the authenticated session (X-Auth-Token), so a caller can never
+ * create an order on behalf of somebody else.</p>
  */
-public record CreateOrderRequest(long userId, long restaurantId, String deliveryAddress) {
+public record CreateOrderRequest(long restaurantId, String deliveryAddress) {
 }

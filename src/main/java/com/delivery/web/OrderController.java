@@ -6,11 +6,14 @@ import com.delivery.model.OrderItem;
 import com.delivery.model.OrderStatus;
 import com.delivery.model.Product;
 import com.delivery.model.Restaurant;
+import com.delivery.model.Role;
 import com.delivery.model.User;
 import com.delivery.repository.ClientRepository;
 import com.delivery.repository.ProductRepository;
 import com.delivery.repository.RestaurantRepository;
 import com.delivery.repository.UserRepository;
+import com.delivery.security.AuthorizationException;
+import com.delivery.service.AuthService;
 import com.delivery.service.OrderService;
 import com.delivery.service.ServiceGuards;
 import com.delivery.web.dto.CreateOrderRequest;
@@ -19,7 +22,9 @@ import com.delivery.web.dto.OrderItemDto;
 import com.delivery.web.dto.StatusUpdateRequest;
 import io.javalin.http.Context;
 
+import static com.delivery.web.Contexts.currentUserId;
 import static com.delivery.web.Contexts.pathId;
+import static com.delivery.web.Contexts.requireSession;
 
 import java.util.List;
 
@@ -51,17 +56,40 @@ public class OrderController {
         this.productRepository = productRepository;
     }
 
-    /** GET /api/orders — all orders (admin view). */
+    /**
+     * GET /api/orders — all orders (admin view).
+     *
+     * <p>A thin role gate lives here on purpose: OrderService.getAllOrders() has no
+     * actor at all, so there is nothing for a service-level check to attach to.
+     * The project's principle stays intact — deep business rules live in services,
+     * while this endpoint only filters "who may see the whole table".</p>
+     */
     public void getAllOrders(Context ctx) {
+        // Operational staff only: admins audit the whole board, couriers need the
+        // order list to pick up deliveries. Clients must use their own history.
+        Role role = requireSession(ctx).getRole();
+        if (role != Role.ADMIN && role != Role.COURIER) {
+            throw new AuthorizationException("Only administrators and couriers can list all orders");
+        }
         List<OrderDto> orders = orderService.getAllOrders().stream()
                 .map(this::toDto)
                 .toList();
         ctx.json(orders);
     }
 
-    /** GET /api/orders/user/{userId} — the client's own history. */
+    /**
+     * GET /api/orders/user/{userId} — order history of one client.
+     *
+     * <p>Access rule: a user may read their own history; administrators may read
+     * anyone's (support/audit view). The session supplies both the caller id and
+     * the role, so neither can be spoofed.</p>
+     */
     public void getClientHistory(Context ctx) {
         long userId = pathId(ctx, "userId");
+        AuthService.Session session = requireSession(ctx);
+        if (session.getUserId() != userId && session.getRole() != Role.ADMIN) {
+            throw new AuthorizationException("You may only view your own order history");
+        }
         User user = ServiceGuards.requireUser(userRepository, userId);
         Client client = clientRepository.findByIdUser(user.getId())
                 .orElseThrow(() -> new IllegalArgumentException(
@@ -75,8 +103,9 @@ public class OrderController {
     /** POST /api/orders — checkout one restaurant's part of the cart. */
     public void createOrder(Context ctx) {
         CreateOrderRequest request = ctx.bodyAsClass(CreateOrderRequest.class);
+        // The buyer is whoever holds the session token, never a body field.
         Order order = orderService.createOrderFromCart(
-                request.userId(), request.restaurantId(), request.deliveryAddress());
+                currentUserId(ctx), request.restaurantId(), request.deliveryAddress());
         ctx.status(201).json(toDto(order));
     }
 
@@ -90,7 +119,8 @@ public class OrderController {
         } catch (IllegalArgumentException | NullPointerException e) {
             throw new IllegalArgumentException("Unknown status: " + request.status());
         }
-        Order order = orderService.updateStatus(orderId, newStatus, request.actorId());
+        // The actor comes from the session; services validate role/district against it.
+        Order order = orderService.updateStatus(orderId, newStatus, currentUserId(ctx));
         ctx.json(toDto(order));
     }
 

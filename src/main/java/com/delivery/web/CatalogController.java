@@ -12,6 +12,7 @@ import com.delivery.web.dto.RestaurantDto;
 import com.delivery.web.dto.UpdateProductRequest;
 import io.javalin.http.Context;
 
+import static com.delivery.web.Contexts.currentUserId;
 import static com.delivery.web.Contexts.pathId;
 
 import java.util.List;
@@ -74,14 +75,12 @@ public class CatalogController {
         ctx.json(districts);
     }
 
-    /** PUT /api/products/{id}?actorId=... — admin edit by id (partial update). */
+    /** PUT /api/products/{id} — admin edit by id (partial update). */
     public void updateProduct(Context ctx) {
         long id = pathId(ctx, "id");
-        String actorParam = ctx.queryParam("actorId");
-        if (actorParam == null || actorParam.isBlank()) {
-            throw new IllegalArgumentException("Missing required query parameter: actorId");
-        }
-        long actorId = Long.parseLong(actorParam);
+        // The acting admin comes from the session; CatalogService still verifies
+        // the role and rejects non-admin actors with AuthorizationException.
+        long actorId = currentUserId(ctx);
         UpdateProductRequest request = ctx.bodyAsClass(UpdateProductRequest.class);
         Product updated = catalogService.updateProductAsAdmin(
                 actorId, id, request.name(), request.description(),

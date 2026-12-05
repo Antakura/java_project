@@ -15,6 +15,8 @@
       --border: #e6e9ef;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    /* Generic visibility toggle (login screen vs. app shell). */
+    .hidden { display: none !important; }
     body {
       font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
       background: var(--bg);
@@ -108,6 +110,40 @@
     .checkout-form label { font-size: 13px; color: var(--muted); }
     .checkout-form input[type="text"] { flex: 1; min-width: 220px; }
 
+    /* Login screen */
+    #loginScreen {
+      max-width: 360px;
+      margin: 80px auto;
+    }
+    #loginScreen .card { padding: 26px 24px; }
+    #loginScreen h2 { font-size: 20px; margin-bottom: 14px; }
+    #loginScreen label {
+      display: block;
+      font-size: 13px;
+      color: var(--muted);
+      margin: 10px 0 4px;
+    }
+    #loginScreen input[type="text"],
+    #loginScreen input[type="password"] {
+      width: 100%;
+      padding: 9px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    #loginScreen button { width: 100%; margin-top: 16px; padding: 10px; font-size: 15px; }
+    .demo-hint {
+      margin-top: 14px;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.6;
+      border-top: 1px dashed var(--border);
+      padding-top: 10px;
+    }
+
+    /* Authenticated header */
+    .client-box.hidden { display: none; }
+    #sessionInfo { font-weight: 600; color: var(--text); }
+
     .badge {
       display: inline-block;
       min-width: 20px;
@@ -159,15 +195,36 @@
   </style>
 </head>
 <body>
-  <header>
+  <!-- Login screen: shown when there is no valid session token -->
+  <div id="loginScreen" style="display:none">
+    <div class="card">
+      <h2>🍔 Вход в NyamNyam</h2>
+      <form id="loginForm">
+        <label for="loginUsername">Имя пользователя</label>
+        <input type="text" id="loginUsername" autocomplete="username" required>
+        <label for="loginPassword">Пароль</label>
+        <input type="password" id="loginPassword" autocomplete="current-password" required>
+        <button type="submit" class="btn" id="loginBtn">Войти</button>
+      </form>
+      <!-- Demo credentials so the reviewer can try all roles right away -->
+      <div class="demo-hint">
+        Демо-доступы:<br>
+        👑 Администратор — <b>admin / admin123</b><br>
+        🛒 Клиент — <b>Ivan Ivanov / 123456</b> (Maria Petrova, Sergey Sokolov)<br>
+        🚴 Курьер — <b>Petr Kuryerov / 123456</b> (Oleg Dostavshchikov, Anna Kurierova)
+      </div>
+    </div>
+  </div>
+
+  <header class="hidden" id="appHeader">
     <div class="logo">🍔 NyamNyam</div>
     <div class="client-box">
-      <label for="userSelect">Пользователь:</label>
-      <select id="userSelect"></select>
+      <span id="sessionInfo"></span>
+      <button class="btn secondary" id="logoutBtn">Выйти</button>
     </div>
   </header>
 
-  <nav class="tabs">
+  <nav class="tabs hidden" id="appTabs">
     <button class="tab active" data-tab="menu">Меню</button>
     <button class="tab" data-tab="cart">Корзина <span id="cartBadge" class="badge hidden" style="background:var(--accent)">0</span></button>
     <button class="tab" data-tab="orders">Заказы</button>
@@ -194,16 +251,36 @@
       CANCELLED: "Отменён"
     };
 
-    let state = { user: null, products: [], restaurants: [] };
+    // ---------- Сессия ----------
+    // The session token lives in localStorage and is sent as X-Auth-Token.
+    // The server treats it as the ONLY source of identity — no userId on the client side.
+    const TOKEN_KEY = "nyamnyam_token";
+
+    let state = {
+      session: null,           // { username, role } from GET /api/auth/me
+      products: [],
+      restaurants: []
+    };
 
     // ---------- Утилиты ----------
     const $ = (sel) => document.querySelector(sel);
 
+    // Shared fetch wrapper: attaches the auth token and reacts to expired sessions.
     async function api(path, options) {
+      const token = localStorage.getItem(TOKEN_KEY);
+      const headers = { "Content-Type": "application/json" };
+      if (token) headers["X-Auth-Token"] = token;
+
       const res = await fetch(path, {
-        headers: { "Content-Type": "application/json" },
+        headers,
         ...options
       });
+
+      // Expired/unknown session — drop the stale token and show the login screen.
+      if (res.status === 401) {
+        logoutLocal();
+        throw new Error("Сессия истекла, войдите заново");
+      }
       if (!res.ok) {
         // Read the body once: res.json() consumes the stream, so a follow-up
         // res.text() would throw "body stream already read".
@@ -231,23 +308,7 @@
 
     const fmtPrice = (v) => v.toFixed(2).replace(".", ",") + " ₽";
 
-    // ---------- Пользователи ----------
-    async function loadUsers() {
-      const users = await api("/api/users");
-      const select = $("#userSelect");
-      select.innerHTML = "";
-      for (const u of users) {
-        const opt = document.createElement("option");
-        opt.value = u.id;
-        opt.textContent = `${u.username} (${u.role})`;
-        select.appendChild(opt);
-      }
-      // Default actor: the first client (only clients can check out).
-      const firstClient = users.find(u => u.role === "client");
-      const defaultUser = firstClient || users[0];
-      state.user = defaultUser ? defaultUser.id : null;
-      if (defaultUser) select.value = String(defaultUser.id);
-    }
+
 
     // ---------- Меню ----------
     async function loadMenu() {
@@ -298,7 +359,8 @@
           btn.textContent = "В корзину";
           btn.onclick = async () => {
             try {
-              await api(`/api/cart/${state.user}/add`, { method: "POST", body: JSON.stringify({ productId: p.id }) });
+              // Cart owner is taken from the session on the server — no userId in the URL.
+              await api("/api/cart/add", { method: "POST", body: JSON.stringify({ productId: p.id }) });
               toast(`«${p.name}» добавлено в корзину`);
               updateCartBadge();
             } catch (e) { toast(e.message, true); }
@@ -317,11 +379,11 @@
     async function renderCart() {
       const panel = $("#panel-cart");
       panel.innerHTML = "";
-      if (!state.user) return;
+      if (!state.session) return;
 
       let cart;
       try {
-        cart = await api(`/api/cart/${state.user}`);
+        cart = await api("/api/cart");
       } catch (e) { toast(e.message, true); return; }
 
       updateCartBadgeFrom(cart);
@@ -331,10 +393,10 @@
         return;
       }
 
-      // Prefill the delivery address from the client profile (clients only).
+      // Prefill the delivery address from the session owner's profile.
       let defaultAddress = "";
       try {
-        const profile = await api(`/api/clients/${state.user}`);
+        const profile = await api("/api/clients/me");
         defaultAddress = profile.defaultAddress || "";
       } catch (e) { /* not a client — leave the field empty */ }
 
@@ -367,7 +429,7 @@
           removeBtn.textContent = "Убрать";
           removeBtn.onclick = async () => {
             try {
-              await api(`/api/cart/${state.user}/item/${line.productId}`, { method: "DELETE" });
+              await api(`/api/cart/item/${line.productId}`, { method: "DELETE" });
               renderCart();
             } catch (e) { toast(e.message, true); }
           };
@@ -403,10 +465,10 @@
         form.onsubmit = async (ev) => {
           ev.preventDefault();
           try {
+            // Buyer is derived from the session — the client cannot order for someone else.
             await api("/api/orders", {
               method: "POST",
               body: JSON.stringify({
-                userId: state.user,
                 restaurantId: Number(rid),
                 deliveryAddress: addrInput.value
               })
@@ -426,7 +488,7 @@
       clearBtn.textContent = "Очистить корзину";
       clearBtn.onclick = async () => {
         try {
-          await api(`/api/cart/${state.user}`, { method: "DELETE" });
+          await api("/api/cart", { method: "DELETE" });
           toast("Корзина очищена");
           renderCart();
         } catch (e) { toast(e.message, true); }
@@ -443,9 +505,9 @@
     }
 
     async function updateCartBadge() {
-      if (!state.user) return;
+      if (!state.session) return;
       try {
-        const cart = await api(`/api/cart/${state.user}`);
+        const cart = await api("/api/cart");
         updateCartBadgeFrom(cart);
       } catch (e) { /* не критично */ }
     }
@@ -462,7 +524,14 @@
       panel.innerHTML = "";
       let orders;
       try {
-        orders = await api("/api/orders");
+        // The API serializes roles as DB values — lowercase (see Role.getDbValue).
+        // Clients only see their own history (server enforces it too);
+        // admins and couriers work with the full order board.
+        if (state.session && state.session.role === "client") {
+          orders = await api(`/api/orders/user/${state.session.userId}`);
+        } else {
+          orders = await api("/api/orders");
+        }
       } catch (e) { toast(e.message, true); return; }
 
       if (!orders.length) {
@@ -520,9 +589,10 @@
           btn.textContent = "Сменить статус";
           btn.onclick = async () => {
             try {
+              // The acting user comes from the session; the server validates the transition.
               await api(`/api/orders/${o.id}/status`, {
                 method: "POST",
-                body: JSON.stringify({ status: sel.value, actorId: state.user })
+                body: JSON.stringify({ status: sel.value })
               });
               toast("Статус заказа обновлён");
               renderOrders();
@@ -546,17 +616,77 @@
       if (name === "orders") renderOrders();
     }
 
+    // ---------- Авторизация ----------
+    // Keys are lowercase DB values, matching what /api/auth/login and /me return.
+    const ROLE_LABELS = { admin: "Администратор", client: "Клиент", courier: "Курьер" };
+
+    function showLoginScreen() {
+      state.session = null;
+      $("#loginScreen").style.display = "block";
+      $("#appHeader").classList.add("hidden");
+      $("#appTabs").classList.add("hidden");
+      setBadge(0);
+    }
+
+    async function showApp(session) {
+      state.session = session;
+      $("#loginScreen").style.display = "none";
+      $("#appHeader").classList.remove("hidden");
+      $("#appTabs").classList.remove("hidden");
+      const roleLabel = ROLE_LABELS[session.role] || session.role;
+      $("#sessionInfo").textContent = `${session.username} · ${roleLabel}`;
+      await loadMenu();
+      updateCartBadge();
+    }
+
+    // Local-only logout: drop the token and switch back to the login screen.
+    function logoutLocal() {
+      localStorage.removeItem(TOKEN_KEY);
+      showLoginScreen();
+    }
+
+    async function handleLogin(ev) {
+      ev.preventDefault();
+      const btn = $("#loginBtn");
+      btn.disabled = true;
+      try {
+        const res = await api("/api/auth/login", {
+          method: "POST",
+          body: JSON.stringify({
+            username: $("#loginUsername").value.trim(),
+            password: $("#loginPassword").value
+          })
+        });
+        localStorage.setItem(TOKEN_KEY, res.token);
+        $("#loginForm").reset();
+        await showApp({ userId: res.userId, username: res.username, role: res.role });
+      } catch (e) {
+        toast(e.message || "Неверные логин или пароль", true);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function handleLogout() {
+      try { await api("/api/auth/logout", { method: "POST" }); } catch (e) { /* серверная сессия могла уже истечь */ }
+      logoutLocal();
+      toast("Вы вышли из системы");
+    }
+
     // ---------- Инициализация ----------
     document.querySelectorAll(".tab").forEach(t => t.onclick = () => switchTab(t.dataset.tab));
-    $("#userSelect").onchange = (e) => { state.user = Number(e.target.value); updateCartBadge(); };
+    $("#loginForm").onsubmit = handleLogin;
+    $("#logoutBtn").onclick = handleLogout;
 
     (async function init() {
+      // Resume the session if a token was stored earlier; otherwise show login.
+      const token = localStorage.getItem(TOKEN_KEY);
+      if (!token) { showLoginScreen(); return; }
       try {
-        await loadUsers();
-        await loadMenu();
-        updateCartBadge();
+        const me = await api("/api/auth/me"); // UserDto: { id, username, role }
+        await showApp({ userId: me.id, username: me.username, role: me.role });
       } catch (e) {
-        toast("Не удалось загрузить данные: " + e.message, true);
+        logoutLocal(); // токен невалиден или истёк
       }
     })();
   </script>

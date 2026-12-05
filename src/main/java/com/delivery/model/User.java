@@ -15,24 +15,32 @@ package com.delivery.model;
  *       through the private {@link #assignId(long)} — the same pattern JPA uses for
  *       generated identities. Business state of a user never changes after creation,
  *       so no other mutators are needed.</li>
- *   <li><b>Security:</b> only a SHA-256 hash is stored, never the plain password
- *       (demonstration level; a production system would use bcrypt/argon2).</li>
+ *   <li><b>Security:</b> only a salted SHA-256 hash is stored, never the plain
+ *       password; the random per-user salt lives in {@code passwordSalt} and must be
+ *       persisted next to the hash (see {@code com.delivery.security.PasswordHasher}).
+ *       Demonstration level; a production system would use bcrypt/argon2.</li>
  * </ul>
  */
 public class User extends AbstractEntity {
     private String username;
     private final String passwordHash;
+    /** Random per-user salt; meaningless without the hash and useless without it. */
+    private final String passwordSalt;
     private final Role role;
 
-    public User(String username, String passwordHash, Role role) {
+    public User(String username, String passwordHash, String passwordSalt, Role role) {
         if (username == null || username.isBlank()) {
             throw new IllegalArgumentException("Username must not be blank");
         }
         if (passwordHash == null || passwordHash.isBlank()) {
             throw new IllegalArgumentException("Password hash must not be blank");
         }
+        if (passwordSalt == null || passwordSalt.isBlank()) {
+            throw new IllegalArgumentException("Password salt must not be blank");
+        }
         this.username = username;
         this.passwordHash = passwordHash;
+        this.passwordSalt = passwordSalt;
         this.role = role;
     }
 
@@ -54,6 +62,11 @@ public class User extends AbstractEntity {
     /** Exposed for the login check only; never sent to clients by the web layer. */
     public String getPasswordHash() {
         return passwordHash;
+    }
+
+    /** Exposed together with {@link #getPasswordHash()} for verification in AuthService. */
+    public String getPasswordSalt() {
+        return passwordSalt;
     }
 
     public Role getRole() {

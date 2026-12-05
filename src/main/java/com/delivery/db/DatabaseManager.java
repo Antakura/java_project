@@ -14,7 +14,7 @@ import java.sql.Statement;
  * The DDL below implements the target relational model (1NF/3NF, no JSON blobs,
  * no mixed-role columns):
  * <pre>
- *   users(id, username, password_hash, role)
+ *   users(id, username, password_hash, password_salt, role)
  *   clients(id, id_user FK, phone, default_address)
  *   couriers(id, id_user FK, id_current_district FK nullable, is_on_shift)
  *   restaurants(id, name, address, id_district FK)
@@ -35,7 +35,7 @@ import java.sql.Statement;
  */
 public class DatabaseManager {
     /** Bump this number whenever the DDL below changes. */
-    private static final int SCHEMA_VERSION = 3;
+    private static final int SCHEMA_VERSION = 4;
 
     private static final String DEFAULT_DB_URL = "jdbc:sqlite:nyam_nyam.db";
 
@@ -113,6 +113,8 @@ public class DatabaseManager {
                             "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
                             "username TEXT NOT NULL UNIQUE, " +
                             "password_hash TEXT NOT NULL, " +
+                            // Random per-user salt for password hashing (see PasswordHasher).
+                            "password_salt TEXT NOT NULL, " +
                             "role TEXT NOT NULL CHECK(role IN ('client', 'admin', 'courier')))");
 
             statement.execute(
