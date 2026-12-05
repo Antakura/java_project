@@ -256,6 +256,11 @@
     // The server treats it as the ONLY source of identity — no userId on the client side.
     const TOKEN_KEY = "nyamnyam_token";
 
+    // Server error messages are English; show the user familiar wording where we know it.
+    const ERROR_MESSAGES_RU = {
+      "Invalid username or password": "Неверное имя пользователя или пароль"
+    };
+
     let state = {
       session: null,           // { username, role } from GET /api/auth/me
       products: [],
@@ -277,7 +282,10 @@
       });
 
       // Expired/unknown session — drop the stale token and show the login screen.
-      if (res.status === 401) {
+      // The exception: a failed login attempt also answers 401, but that means
+      // "wrong credentials", not an expired session — fall through to the generic
+      // error handling below so the real reason reaches the user.
+      if (res.status === 401 && path !== "/api/auth/login") {
         logoutLocal();
         throw new Error("Сессия истекла, войдите заново");
       }
@@ -289,6 +297,7 @@
         try {
           const body = JSON.parse(text);
           message = body.error || JSON.stringify(body);
+          message = ERROR_MESSAGES_RU[message] || message;
         } catch (e) { /* non-JSON error body — keep the raw text */ }
         throw new Error(message);
       }
