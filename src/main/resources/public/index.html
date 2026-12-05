@@ -230,7 +230,7 @@
     <button class="tab" data-tab="orders">Заказы</button>
   </nav>
 
-  <main>
+  <main id="appMain">
     <section id="panel-menu" class="tab-panel active"></section>
     <section id="panel-cart" class="tab-panel"></section>
     <section id="panel-orders" class="tab-panel"></section>
@@ -625,6 +625,13 @@
       $("#loginScreen").style.display = "block";
       $("#appHeader").classList.add("hidden");
       $("#appTabs").classList.add("hidden");
+      // Hide the app content and wipe stale panels — otherwise rendered orders
+      // stay visible underneath the login form after logout.
+      $("#appMain").classList.add("hidden");
+      for (const el of [$("#panel-menu"), $("#panel-cart"), $("#panel-orders")]) {
+        el.innerHTML = "";
+        el.classList.remove("active");
+      }
       setBadge(0);
     }
 
@@ -633,6 +640,9 @@
       $("#loginScreen").style.display = "none";
       $("#appHeader").classList.remove("hidden");
       $("#appTabs").classList.remove("hidden");
+      $("#appMain").classList.remove("hidden");
+      // Panels were wiped on logout — always start from the menu tab.
+      switchTab("menu");
       const roleLabel = ROLE_LABELS[session.role] || session.role;
       $("#sessionInfo").textContent = `${session.username} · ${roleLabel}`;
       await loadMenu();
