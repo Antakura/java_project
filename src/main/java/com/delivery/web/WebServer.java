@@ -82,10 +82,9 @@ public class WebServer {
             ctx.attribute(Contexts.SESSION_ATTRIBUTE, session);
         });
 
-        // --- Users & client profile ---
-        app.get("/api/users", userController::getAllUsers);
-        app.get("/api/clients/{userId}", userController::getClientProfile);
-        app.put("/api/clients/{userId}/profile", userController::updateProfile);
+        // --- Client profile (owner = session user, no {userId} to spoof) ---
+        app.get("/api/clients/me", userController::getClientProfile);
+        app.put("/api/clients/me/profile", userController::updateProfile);
 
         // --- Catalog: restaurants, menus, districts, admin products ---
         app.get("/api/restaurants", catalogController::getRestaurants);
@@ -94,11 +93,11 @@ public class WebServer {
         app.get("/api/districts", catalogController::getDistricts);
         app.put("/api/products/{id}", catalogController::updateProduct);
 
-        // --- Cart (split by restaurant) ---
-        app.get("/api/cart/{userId}", cartController::getCart);
-        app.post("/api/cart/{userId}/add", cartController::addToCart);
-        app.delete("/api/cart/{userId}/item/{productId}", cartController::removeItem);
-        app.delete("/api/cart/{userId}", cartController::clearCart);
+        // --- Cart (split by restaurant; owner = session user) ---
+        app.get("/api/cart", cartController::getCart);
+        app.post("/api/cart/add", cartController::addToCart);
+        app.delete("/api/cart/item/{productId}", cartController::removeItem);
+        app.delete("/api/cart", cartController::clearCart);
 
         // --- Orders: checkout, history, status transitions ---
         app.get("/api/orders", orderController::getAllOrders);
@@ -106,11 +105,11 @@ public class WebServer {
         app.post("/api/orders", orderController::createOrder);
         app.post("/api/orders/{id}/status", orderController::updateStatus);
 
-        // --- Couriers: district & shift ---
-        app.get("/api/couriers/{userId}", courierController::getProfile);
-        app.put("/api/couriers/{userId}/district", courierController::setDistrict);
-        app.post("/api/couriers/{userId}/shift/start", courierController::startShift);
-        app.post("/api/couriers/{userId}/shift/end", courierController::endShift);
+        // --- Couriers: district & shift (actor = session user) ---
+        app.get("/api/couriers/me", courierController::getProfile);
+        app.put("/api/couriers/me/district", courierController::setDistrict);
+        app.post("/api/couriers/me/shift/start", courierController::startShift);
+        app.post("/api/couriers/me/shift/end", courierController::endShift);
 
         // --- Error handling: domain exceptions -> HTTP status codes ---
         // AuthenticationException = no/unknown/expired session or bad credentials

@@ -6,15 +6,14 @@ import com.delivery.repository.ClientRepository;
 import com.delivery.service.UserService;
 import com.delivery.web.dto.ClientProfileDto;
 import com.delivery.web.dto.UpdateClientProfileRequest;
-import com.delivery.web.dto.UserDto;
 import io.javalin.http.Context;
 
-import static com.delivery.web.Contexts.pathId;
-
-import java.util.List;
+import static com.delivery.web.Contexts.currentUserId;
 
 /**
- * User endpoints: the header selector list and the client profile page.
+ * Client profile endpoints. The profile owner is always the authenticated user,
+ * so paths use a fixed "/me" segment instead of {userId} — there is nothing to
+ * spoof and no cross-user access check needed here at all.
  *
  * <p>Controllers are thin by design (Layered Architecture): they translate HTTP
  * to service calls and domain objects to DTOs — no business rules here.</p>
@@ -29,17 +28,9 @@ public class UserController {
         this.clientRepository = clientRepository;
     }
 
-    /** GET /api/users — every user with a role badge for the header selector. */
-    public void getAllUsers(Context ctx) {
-        List<UserDto> users = userService.getAllUsers().stream()
-                .map(u -> new UserDto(u.getId(), u.getUsername(), u.getRole().getDbValue()))
-                .toList();
-        ctx.json(users);
-    }
-
-    /** GET /api/clients/{userId} — the client profile for the user page. */
+    /** GET /api/clients/me — the session user's client profile. */
     public void getClientProfile(Context ctx) {
-        long userId = pathId(ctx, "userId");
+        long userId = currentUserId(ctx);
         User user = userService.getUserById(userId);
         Client client = clientRepository.findByIdUser(user.getId())
                 .orElseThrow(() -> new IllegalArgumentException(
@@ -47,9 +38,9 @@ public class UserController {
         ctx.json(toProfileDto(user, client));
     }
 
-    /** PUT /api/clients/{userId}/profile — rename / phone / address. */
+    /** PUT /api/clients/me/profile — rename / phone / address. */
     public void updateProfile(Context ctx) {
-        long userId = pathId(ctx, "userId");
+        long userId = currentUserId(ctx);
         UpdateClientProfileRequest request = ctx.bodyAsClass(UpdateClientProfileRequest.class);
         Client updated = userService.updateClientProfile(
                 userId, request.username(), request.phone(), request.address());

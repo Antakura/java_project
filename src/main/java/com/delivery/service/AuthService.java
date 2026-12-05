@@ -58,10 +58,10 @@ public class AuthService {
      * <p>Note: the same error message for "no such user" and "wrong password" is intentional —
      * it does not let an attacker enumerate valid logins.</p>
      *
-     * @return opaque token to be sent by the client as {@code X-Auth-Token}
+     * @return the freshly created session (carries the token for the client)
      * @throws AuthenticationException if username/password do not match
      */
-    public String login(String username, String password) {
+    public Session login(String username, String password) {
         Optional<User> found = userRepository.findByUsername(username);
 
         // matches() also guards against nulls; unknown user -> always false.
@@ -75,9 +75,10 @@ public class AuthService {
 
         User user = found.get();
         String token = UUID.randomUUID().toString();
-        sessions.put(token, new Session(user.getId(), user.getUsername(), user.getRole(),
-                System.currentTimeMillis() + SESSION_TTL_MILLIS));
-        return token;
+        Session session = new Session(token, user.getId(), user.getUsername(), user.getRole(),
+                System.currentTimeMillis() + SESSION_TTL_MILLIS);
+        sessions.put(token, session);
+        return session;
     }
 
     /**
@@ -115,16 +116,23 @@ public class AuthService {
      * the request context without synchronization concerns.
      */
     public static final class Session {
+        /** The opaque token itself; included so login() can return everything at once. */
+        private final String token;
         private final long userId;
         private final String username;
         private final Role role;
         private final long expiresAtMillis;
 
-        Session(long userId, String username, Role role, long expiresAtMillis) {
+        Session(String token, long userId, String username, Role role, long expiresAtMillis) {
+            this.token = token;
             this.userId = userId;
             this.username = username;
             this.role = role;
             this.expiresAtMillis = expiresAtMillis;
+        }
+
+        public String getToken() {
+            return token;
         }
 
         public long getUserId() {
