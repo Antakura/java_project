@@ -27,6 +27,7 @@ import com.delivery.repository.impl.SqliteOrderRepository;
 import com.delivery.repository.impl.SqliteProductRepository;
 import com.delivery.repository.impl.SqliteRestaurantRepository;
 import com.delivery.repository.impl.SqliteUserRepository;
+import com.delivery.service.AuthService;
 import com.delivery.service.CartService;
 import com.delivery.service.CatalogService;
 import com.delivery.service.CourierService;
@@ -77,6 +78,10 @@ public class Main {
         OrderRepository orderRepository = new SqliteOrderRepository(db.getConnection());
 
         // 3. Services (business logic, depend on repository interfaces only).
+        // One shared PasswordHasher for seeding and login verification (stateless, thread-safe).
+        PasswordHasher passwordHasher = new PasswordHasher();
+        AuthService authService = new AuthService(userRepository, passwordHasher);
+
         CartService cartService = new CartService(productRepository);
 
         // Strategy + Factory Method: "free delivery above 2000 rubles, otherwise 150".
@@ -104,11 +109,11 @@ public class Main {
 
         // 4. Demo data (idempotent: skipped when the database is already populated).
         seedIfEmpty(userRepository, clientRepository, courierRepository,
-                districtRepository, restaurantRepository, productRepository);
+                districtRepository, restaurantRepository, productRepository, passwordHasher);
 
         // 5. Presentation layer: REST API + SPA frontend on port 7000.
         WebServer webServer = new WebServer(
-                userService, catalogService, cartService, orderService, courierService,
+                authService, userService, catalogService, cartService, orderService, courierService,
                 userRepository, clientRepository, restaurantRepository,
                 productRepository, districtRepository);
 
@@ -134,7 +139,8 @@ public class Main {
                                     CourierRepository couriers,
                                     SqliteDistrictRepository districts,
                                     RestaurantRepository restaurants,
-                                    ProductRepository products) {
+                                    ProductRepository products,
+                                    PasswordHasher hasher) {
         if (!users.findAll().isEmpty()) {
             System.out.println("Seed data already present — skipping.");
             return;
@@ -186,7 +192,6 @@ public class Main {
         // Passwords are demo-only; only salted SHA-256 hashes are stored.
         // A fresh random salt is generated for EVERY user — identical passwords
         // must not produce identical digests in the database.
-        PasswordHasher hasher = new PasswordHasher();
         PasswordHasher.HashedPassword adminPw = hasher.hash("admin123");
         User admin = new User("admin", adminPw.hashHex(), adminPw.saltHex(), Role.ADMIN);
         users.save(admin);

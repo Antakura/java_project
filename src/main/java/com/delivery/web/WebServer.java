@@ -1,10 +1,13 @@
 package com.delivery.web;
 
+import com.delivery.security.AuthenticationException;
+import com.delivery.security.AuthorizationException;
 import com.delivery.repository.ClientRepository;
 import com.delivery.repository.DistrictRepository;
 import com.delivery.repository.ProductRepository;
 import com.delivery.repository.RestaurantRepository;
 import com.delivery.repository.UserRepository;
+import com.delivery.service.AuthService;
 import com.delivery.service.CartService;
 import com.delivery.service.CatalogService;
 import com.delivery.service.CourierService;
@@ -32,7 +35,8 @@ public class WebServer {
 
     private final Javalin app;
 
-    public WebServer(UserService userService,
+    public WebServer(AuthService authService,
+                     UserService userService,
                      CatalogService catalogService,
                      CartService cartService,
                      OrderService orderService,
@@ -43,6 +47,7 @@ public class WebServer {
                      ProductRepository productRepository,
                      DistrictRepository districtRepository) {
 
+        AuthController authController = new AuthController(authService);
         UserController userController = new UserController(userService, clientRepository);
         CatalogController catalogController = new CatalogController(
                 catalogService, districtRepository, restaurantRepository);
@@ -58,6 +63,24 @@ public class WebServer {
             // Serve the SPA frontend (index.html) from classpath /public at "/".
             config.staticFiles.add("/public", Location.CLASSPATH);
         }).start(PORT);
+
+        // --- Authentication endpoints (login itself is exempt from the filter below) ---
+        app.post("/api/auth/login", authController::login);
+        app.post("/api/auth/logout", authController::logout);
+        app.get("/api/auth/me", authController::me);
+
+        // Auth filter for every API route: resolve X-Auth-Token into a Session and put it
+        // into the request context. Controllers/services then read identity from the session,
+        // never from client-supplied ids — this is what makes role checks trustworthy.
+        // A thrown AuthenticationException is handled by the exception mappers at the bottom
+        // of this constructor (401), so no manual status writing here.
+        app.before("/api/*", ctx -> {
+            if ("/api/auth/login".equals(ctx.path())) {
+                return; // anonymous login must work without a token
+            }
+            AuthService.Session session = authService.resolve(ctx.header(Contexts.AUTH_HEADER));
+            ctx.attribute(Contexts.SESSION_ATTRIBUTE, session);
+        });
 
         // --- Users & client profile ---
         app.get("/api/users", userController::getAllUsers);
@@ -90,6 +113,12 @@ public class WebServer {
         app.post("/api/couriers/{userId}/shift/end", courierController::endShift);
 
         // --- Error handling: domain exceptions -> HTTP status codes ---
+        // AuthenticationException = no/unknown/expired session or bad credentials
+        app.exception(AuthenticationException.class, (e, ctx) ->
+                ctx.status(HttpStatus.UNAUTHORIZED).json(errorBody(e)));
+        // AuthorizationException  = authenticated but not allowed (wrong role)
+        app.exception(AuthorizationException.class, (e, ctx) ->
+                ctx.status(HttpStatus.FORBIDDEN).json(errorBody(e)));
         // IllegalStateException  = business rule violated (conflict with current state)
         app.exception(IllegalStateException.class, (e, ctx) ->
                 ctx.status(HttpStatus.CONFLICT).json(errorBody(e)));
