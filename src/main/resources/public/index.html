@@ -273,6 +273,11 @@
     // ---------- Утилиты ----------
     const $ = (sel) => document.querySelector(sel);
 
+    // Ordering (cart + checkout) is a client-only feature; admins and couriers
+    // never see cart controls. The server refuses their cart calls with 403 too —
+    // this only keeps the UI honest about what is possible.
+    const sessionIsClient = () => !!state.session && state.session.role === "client";
+
     // Shared fetch wrapper: attaches the auth token and reacts to expired sessions.
     async function api(path, options) {
       const token = localStorage.getItem(TOKEN_KEY);
@@ -363,23 +368,27 @@
           priceTd.style.textAlign = "right";
           priceTd.textContent = fmtPrice(p.price);
 
-          const btnTd = document.createElement("td");
-          btnTd.style.width = "120px";
-          btnTd.style.textAlign = "center";
-          const btn = document.createElement("button");
-          btn.className = "btn";
-          btn.textContent = "В корзину";
-          btn.onclick = async () => {
-            try {
-              // Cart owner is taken from the session on the server — no userId in the URL.
-              await api("/api/cart/add", { method: "POST", body: JSON.stringify({ productId: p.id }) });
-              toast(`«${p.name}» добавлено в корзину`);
-              updateCartBadge();
-            } catch (e) { toast(e.message, true); }
-          };
-          btnTd.appendChild(btn);
+          tr.append(nameTd, priceTd);
 
-          tr.append(nameTd, priceTd, btnTd);
+          // Only clients can build an order — no "В корзину" button for anyone else.
+          if (sessionIsClient()) {
+            const btnTd = document.createElement("td");
+            btnTd.style.width = "120px";
+            btnTd.style.textAlign = "center";
+            const btn = document.createElement("button");
+            btn.className = "btn";
+            btn.textContent = "В корзину";
+            btn.onclick = async () => {
+              try {
+                // Cart owner is taken from the session on the server — no userId in the URL.
+                await api("/api/cart/add", { method: "POST", body: JSON.stringify({ productId: p.id }) });
+                toast(`«${p.name}» добавлено в корзину`);
+                updateCartBadge();
+              } catch (e) { toast(e.message, true); }
+            };
+            btnTd.appendChild(btn);
+            tr.append(btnTd);
+          }
           table.appendChild(tr);
         }
         card.appendChild(table);
@@ -517,7 +526,8 @@
     }
 
     async function updateCartBadge() {
-      if (!state.session) return;
+      // Non-clients have no cart at all (the server answers 403) — skip the call.
+      if (!sessionIsClient()) return;
       try {
         const cart = await api("/api/cart");
         updateCartBadgeFrom(cart);
@@ -539,7 +549,7 @@
         // The API serializes roles as DB values — lowercase (see Role.getDbValue).
         // Clients only see their own history (server enforces it too);
         // admins and couriers work with the full order board.
-        if (state.session && state.session.role === "client") {
+        if (sessionIsClient()) {
           orders = await api(`/api/orders/user/${state.session.userId}`);
         } else {
           orders = await api("/api/orders");
@@ -649,6 +659,8 @@
 
     async function showApp(session) {
       state.session = session;
+      // The cart tab belongs to clients only — hide it for admins and couriers.
+      document.querySelector('[data-tab="cart"]').classList.toggle("hidden", !sessionIsClient());
       $("#loginScreen").style.display = "none";
       $("#appHeader").classList.remove("hidden");
       $("#appTabs").classList.remove("hidden");
