@@ -99,6 +99,9 @@
     button.btn.secondary:hover { background: #e2e7ef; }
     button.btn.danger { background: #ffe3e0; color: #c0392b; }
     button.btn.danger:hover { background: #ffd3ce; }
+    /* Solid red for the only destructive order action — cancel. */
+    button.btn.cancel { background: #dc2626; color: #fff; }
+    button.btn.cancel:hover { background: #b91c1c; }
     button.btn:disabled { opacity: .5; cursor: default; }
 
     .cart-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--border); }
@@ -270,6 +273,11 @@
     // ---------- Утилиты ----------
     const $ = (sel) => document.querySelector(sel);
 
+    // Ordering (cart + checkout) is a client-only feature; admins and couriers
+    // never see cart controls. The server refuses their cart calls with 403 too —
+    // this only keeps the UI honest about what is possible.
+    const sessionIsClient = () => !!state.session && state.session.role === "client";
+
     // Shared fetch wrapper: attaches the auth token and reacts to expired sessions.
     async function api(path, options) {
       const token = localStorage.getItem(TOKEN_KEY);
@@ -360,23 +368,27 @@
           priceTd.style.textAlign = "right";
           priceTd.textContent = fmtPrice(p.price);
 
-          const btnTd = document.createElement("td");
-          btnTd.style.width = "120px";
-          btnTd.style.textAlign = "center";
-          const btn = document.createElement("button");
-          btn.className = "btn";
-          btn.textContent = "В корзину";
-          btn.onclick = async () => {
-            try {
-              // Cart owner is taken from the session on the server — no userId in the URL.
-              await api("/api/cart/add", { method: "POST", body: JSON.stringify({ productId: p.id }) });
-              toast(`«${p.name}» добавлено в корзину`);
-              updateCartBadge();
-            } catch (e) { toast(e.message, true); }
-          };
-          btnTd.appendChild(btn);
+          tr.append(nameTd, priceTd);
 
-          tr.append(nameTd, priceTd, btnTd);
+          // Only clients can build an order — no "В корзину" button for anyone else.
+          if (sessionIsClient()) {
+            const btnTd = document.createElement("td");
+            btnTd.style.width = "120px";
+            btnTd.style.textAlign = "center";
+            const btn = document.createElement("button");
+            btn.className = "btn";
+            btn.textContent = "В корзину";
+            btn.onclick = async () => {
+              try {
+                // Cart owner is taken from the session on the server — no userId in the URL.
+                await api("/api/cart/add", { method: "POST", body: JSON.stringify({ productId: p.id }) });
+                toast(`«${p.name}» добавлено в корзину`);
+                updateCartBadge();
+              } catch (e) { toast(e.message, true); }
+            };
+            btnTd.appendChild(btn);
+            tr.append(btnTd);
+          }
           table.appendChild(tr);
         }
         card.appendChild(table);
@@ -514,7 +526,8 @@
     }
 
     async function updateCartBadge() {
-      if (!state.session) return;
+      // Non-clients have no cart at all (the server answers 403) — skip the call.
+      if (!sessionIsClient()) return;
       try {
         const cart = await api("/api/cart");
         updateCartBadgeFrom(cart);
@@ -536,7 +549,7 @@
         // The API serializes roles as DB values — lowercase (see Role.getDbValue).
         // Clients only see their own history (server enforces it too);
         // admins and couriers work with the full order board.
-        if (state.session && state.session.role === "client") {
+        if (sessionIsClient()) {
           orders = await api(`/api/orders/user/${state.session.userId}`);
         } else {
           orders = await api("/api/orders");
@@ -580,34 +593,34 @@
         }
         card.appendChild(itemsEl);
 
-        const terminal = o.status === "COMPLETED" || o.status === "CANCELLED";
-        if (!terminal) {
+        // The buttons come straight from the server's availableActions list — the
+        // same OrderActionPolicy matrix that validates every status update. A role
+        // with no rights on this order (e.g. a client viewing COOKING) simply gets
+        // nothing rendered: no dropdown of impossible transitions, no "restricted"
+        // noise. Terminal statuses arrive with an empty list and need no controls.
+        const allowedActions = o.availableActions || [];
+        if (allowedActions.length) {
           const actions = document.createElement("div");
           actions.className = "order-actions";
-          const sel = document.createElement("select");
-          for (const [value, label] of Object.entries(STATUS_LABELS)) {
-            // CREATED is the initial state — no transition back to it exists.
-            if (value === o.status || value === "CREATED") continue;
-            const opt = document.createElement("option");
-            opt.value = value;
-            opt.textContent = "→ " + label;
-            sel.appendChild(opt);
+          for (const action of allowedActions) {
+            const btn = document.createElement("button");
+            // CANCEL_ORDER is the only destructive action — it gets the red style.
+            btn.className = action.action === "CANCEL_ORDER" ? "btn cancel" : "btn secondary";
+            btn.textContent = action.labelRu || action.action;
+            btn.onclick = async () => {
+              try {
+                // Only the target status travels back; the server re-checks role,
+                // ownership and lifecycle, so a crafted fetch() cannot slip past.
+                await api(`/api/orders/${o.id}/status`, {
+                  method: "POST",
+                  body: JSON.stringify({ status: action.targetStatus })
+                });
+                toast(`Действие «${action.labelRu}» выполнено`);
+                renderOrders();
+              } catch (e) { toast(e.message, true); }
+            };
+            actions.appendChild(btn);
           }
-          const btn = document.createElement("button");
-          btn.className = "btn secondary";
-          btn.textContent = "Сменить статус";
-          btn.onclick = async () => {
-            try {
-              // The acting user comes from the session; the server validates the transition.
-              await api(`/api/orders/${o.id}/status`, {
-                method: "POST",
-                body: JSON.stringify({ status: sel.value })
-              });
-              toast("Статус заказа обновлён");
-              renderOrders();
-            } catch (e) { toast(e.message, true); }
-          };
-          actions.append(sel, btn);
           card.appendChild(actions);
         }
 
@@ -646,6 +659,8 @@
 
     async function showApp(session) {
       state.session = session;
+      // The cart tab belongs to clients only — hide it for admins and couriers.
+      document.querySelector('[data-tab="cart"]').classList.toggle("hidden", !sessionIsClient());
       $("#loginScreen").style.display = "none";
       $("#appHeader").classList.remove("hidden");
       $("#appTabs").classList.remove("hidden");

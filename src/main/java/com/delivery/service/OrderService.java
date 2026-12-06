@@ -18,6 +18,7 @@ import com.delivery.repository.OrderRepository;
 import com.delivery.repository.ProductRepository;
 import com.delivery.repository.RestaurantRepository;
 import com.delivery.repository.UserRepository;
+import com.delivery.security.AuthorizationException;
 import com.delivery.strategy.DeliveryCostStrategy;
 
 import java.util.ArrayList;
@@ -33,10 +34,10 @@ import java.util.Set;
  *   <li><b>Strategy:</b> the delivery fee comes from an injected
  *       {@link DeliveryCostStrategy} — pricing policy is swappable without
  *       touching this class.</li>
- *   <li><b>State (tabular):</b> every status move goes through
- *       {@link Order#changeStatus(OrderStatus)}, which validates against the
- *       transition map on {@link OrderStatus}. This service only decides
- *       <i>who is allowed to ask</i>; the order itself decides <i>whether the
+ *   <li><b>State (tabular):</b> every status move goes through a semantic business
+ *       action on {@link Order} ({@code startCooking()}, {@code cancel()} and friends),
+ *       each validated against the transition map on {@link OrderStatus}. This service
+ *       decides <i>who is allowed to ask</i>; the order itself decides <i>whether the
  *       move is legal</i>.</li>
  *   <li><b>Observer:</b> freshly created orders get the registered observers
  *       attached, so every later status change fans out to console/notifiers.</li>
@@ -132,16 +133,22 @@ public class OrderService {
     /**
      * Moves an order to a new status if the actor is allowed to.
      *
-     * <p>Authorization matrix (who may ask):</p>
-     * <ul>
-     *   <li>{@code COOKING}, {@code READY_FOR_DELIVERY} — ADMIN;</li>
-     *   <li>{@code DELIVERING} — a COURIER on shift, in the restaurant's district
-     *       or a neighboring one; the courier is bound to the order at this moment;</li>
-     *   <li>{@code COMPLETED} — the COURIER assigned to this order;</li>
-     *   <li>{@code CANCELLED} — the owning client or an ADMIN.</li>
-     * </ul>
-     * Whether the move itself is legal (e.g. no going back from DELIVERING) is
-     * decided by the State pattern inside {@link Order}.
+     * <p>Validation happens in three layers, from general to specific:</p>
+     * <ol>
+     *   <li><b>Policy gate</b> — {@link OrderActionPolicy} answers "may this role
+     *       move the order from its current status to the target one at all".
+     *       This is what stops a handcrafted {@code fetch()} call: hiding a button
+     *       in the UI is cosmetic, here every request is revalidated against the
+     *       server-side session role. Rejection → {@link AuthorizationException} (403).</li>
+     *   <li><b>Situational guards</b> — constraints the matrix cannot know:
+     *       courier on shift and in the right district (bound to the order when
+     *       delivery starts), completion only by the assigned courier, cancellation
+     *       only by the owning client or an admin. Rejection → {@link IllegalStateException} (409).</li>
+     *   <li><b>Semantic business actions</b> — the order only changes status through
+     *       methods like {@link Order#startCooking()} or {@link Order#cancel()}; each
+     *       revalidates its move against the transition map on {@link OrderStatus}
+     *       and notifies observers, as a last line of defense.</li>
+     * </ol>
      */
     public Order updateStatus(long orderId, OrderStatus newStatus, long actorUserId) {
         Order order = orderRepository.findById(orderId)
@@ -153,19 +160,32 @@ public class OrderService {
         }
         User actor = ServiceGuards.requireUser(userRepository, actorUserId);
 
+        // Policy gate: single source of truth for role x status permissions. Checked
+        // before the situational guards so unauthorized actors are rejected early,
+        // regardless of their shift, district or order ownership.
+        if (!OrderActionPolicy.isPermitted(actor.getRole(), order.getStatus(), newStatus)) {
+            throw new AuthorizationException(
+                    "Role \"%s\" cannot move an order from status \"%s\" to \"%s\""
+                            .formatted(actor.getRole().getDbValue(),
+                                    order.getStatus().labelRu(), newStatus.labelRu()));
+        }
+
         switch (newStatus) {
-            case COOKING, READY_FOR_DELIVERY ->
-                    ServiceGuards.requireRole(actor, Role.ADMIN, "advance the order to \"" + newStatus.labelRu() + "\"");
+            // The policy gate above already guarantees only an ADMIN reaches these
+            // targets, so no extra role check is needed here.
+            case COOKING -> order.startCooking();
+            case READY_FOR_DELIVERY -> order.markReadyForDelivery();
             case DELIVERING -> {
                 Courier courier = eligibleCourierForRestaurant(actor, order.getRestaurantId());
-                // Bind the courier before the transition: id_courier is filled exactly once.
-                order.assignCourier(courier.getId());
+                // Binding the courier and moving the status happen as one business action.
+                order.startDelivery(courier.getId());
             }
             case COMPLETED -> {
                 Courier courier = requireCourierProfile(actor);
                 if (order.getCourierId() == null || !order.getCourierId().equals(courier.getId())) {
                     throw new IllegalStateException("Only the assigned courier can complete this order");
                 }
+                order.completeDelivery();
             }
             case CANCELLED -> {
                 boolean isOwner = actor.getRole() == Role.CLIENT && clientRepository
@@ -175,13 +195,13 @@ public class OrderService {
                 if (!isOwner && actor.getRole() != Role.ADMIN) {
                     throw new IllegalStateException("Only the order owner or an admin can cancel it");
                 }
+                order.cancel();
             }
             case CREATED ->
+                    // Unreachable: no action in the matrix targets CREATED.
                     throw new IllegalStateException("An order cannot be moved back to CREATED");
         }
 
-        // State pattern: validates the transition, then notifies observers.
-        order.changeStatus(newStatus);
         orderRepository.save(order);
         return order;
     }

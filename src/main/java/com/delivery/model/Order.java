@@ -12,9 +12,10 @@ import java.util.List;
  *
  * <h2>Patterns used here</h2>
  * <ul>
- *   <li><b>State pattern (tabular form):</b> {@link #changeStatus(OrderStatus)} validates
- *       every move against the transition map declared on {@link OrderStatus};
- *       illegal moves throw instead of silently corrupting state.</li>
+ *   <li><b>State pattern (tabular form):</b> status changes only through semantic
+ *       business actions ({@link #startCooking()}, {@link #cancel()} and friends);
+ *       each validates its move against the transition map declared on
+ *       {@link OrderStatus} — illegal moves throw instead of silently corrupting state.</li>
  *   <li><b>Observer pattern:</b> the order is a Subject — status changes notify all
  *       registered {@link OrderObserver}s (console log, client/courier notifiers).</li>
  *   <li><b>Factory Method with two entry points</b> (see below) — this is also the
@@ -114,27 +115,60 @@ public class Order extends AbstractEntity {
         items.add(item);
     }
 
+    // --- Business actions ------------------------------------------------------
+    // The only way an order changes its status. A caller never sets a raw target
+    // status; it asks for a semantic action ("start cooking", "cancel"), and each
+    // method checks that the lifecycle allows it — tabular State pattern on
+    // {@link OrderStatus} — then notifies observers.
+
+    /** Admin accepts the order into cooking: CREATED -> COOKING. */
+    public void startCooking() {
+        transitionTo(OrderStatus.COOKING);
+    }
+
+    /** Admin marks the finished dish as ready for pickup: COOKING -> READY_FOR_DELIVERY. */
+    public void markReadyForDelivery() {
+        transitionTo(OrderStatus.READY_FOR_DELIVERY);
+    }
+
     /**
-     * State pattern: moves the order to {@code newStatus} if the transition map on
-     * {@link OrderStatus} allows it, then notifies observers.
+     * Courier picks the order up and starts delivering it:
+     * READY_FOR_DELIVERY -> DELIVERING. The courier is bound to the order at this
+     * moment — {@code id_courier} is filled exactly once, inside the same business
+     * action that moves the status.
      */
-    public void changeStatus(OrderStatus newStatus) {
-        if (this.status == newStatus) {
-            return; // no-op, keeps service code simple
-        }
-        if (!this.status.canTransitionTo(newStatus)) {
+    public void startDelivery(long courierId) {
+        assignCourier(courierId);
+        transitionTo(OrderStatus.DELIVERING);
+    }
+
+    /** Courier confirms the drop-off: DELIVERING -> COMPLETED. */
+    public void completeDelivery() {
+        transitionTo(OrderStatus.COMPLETED);
+    }
+
+    /** Cancels the order — legal only while it has not left the pre-pickup stages. */
+    public void cancel() {
+        transitionTo(OrderStatus.CANCELLED);
+    }
+
+    /** Validates the move against the transition map, then applies it and notifies. */
+    private void transitionTo(OrderStatus target) {
+        if (!status.canTransitionTo(target)) {
             throw new IllegalStateException(
-                    "Illegal status transition: " + this.status + " -> " + newStatus);
+                    "Illegal status transition: " + status + " -> " + target);
         }
-        this.status = newStatus;
+        this.status = target;
         notifyObservers();
     }
 
     /**
      * Binds a courier to the order (fills the nullable {@code id_courier} FK).
      * Invariants: once — and only while the order is not terminal.
+     * Implementation detail of {@link #startDelivery(long)}: binding happens exactly
+     * when delivery starts, never as a separate operation.
      */
-    public void assignCourier(long courierId) {
+    private void assignCourier(long courierId) {
         if (courierId <= 0) {
             throw new IllegalArgumentException("Invalid courier id: " + courierId);
         }
