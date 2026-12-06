@@ -34,10 +34,10 @@ import java.util.Set;
  *   <li><b>Strategy:</b> the delivery fee comes from an injected
  *       {@link DeliveryCostStrategy} — pricing policy is swappable without
  *       touching this class.</li>
- *   <li><b>State (tabular):</b> every status move goes through
- *       {@link Order#changeStatus(OrderStatus)}, which validates against the
- *       transition map on {@link OrderStatus}. This service only decides
- *       <i>who is allowed to ask</i>; the order itself decides <i>whether the
+ *   <li><b>State (tabular):</b> every status move goes through a semantic business
+ *       action on {@link Order} ({@code startCooking()}, {@code cancel()} and friends),
+ *       each validated against the transition map on {@link OrderStatus}. This service
+ *       decides <i>who is allowed to ask</i>; the order itself decides <i>whether the
  *       move is legal</i>.</li>
  *   <li><b>Observer:</b> freshly created orders get the registered observers
  *       attached, so every later status change fans out to console/notifiers.</li>
@@ -144,8 +144,10 @@ public class OrderService {
      *       courier on shift and in the right district (bound to the order when
      *       delivery starts), completion only by the assigned courier, cancellation
      *       only by the owning client or an admin. Rejection → {@link IllegalStateException} (409).</li>
-     *   <li><b>State pattern</b> — {@link Order#changeStatus(OrderStatus)} revalidates the
-     *       transition itself and notifies observers, as a last line of defense.</li>
+     *   <li><b>Semantic business actions</b> — the order only changes status through
+     *       methods like {@link Order#startCooking()} or {@link Order#cancel()}; each
+     *       revalidates its move against the transition map on {@link OrderStatus}
+     *       and notifies observers, as a last line of defense.</li>
      * </ol>
      */
     public Order updateStatus(long orderId, OrderStatus newStatus, long actorUserId) {
@@ -169,18 +171,21 @@ public class OrderService {
         }
 
         switch (newStatus) {
-            case COOKING, READY_FOR_DELIVERY ->
-                    ServiceGuards.requireRole(actor, Role.ADMIN, "advance the order to \"" + newStatus.labelRu() + "\"");
+            // The policy gate above already guarantees only an ADMIN reaches these
+            // targets, so no extra role check is needed here.
+            case COOKING -> order.startCooking();
+            case READY_FOR_DELIVERY -> order.markReadyForDelivery();
             case DELIVERING -> {
                 Courier courier = eligibleCourierForRestaurant(actor, order.getRestaurantId());
-                // Bind the courier before the transition: id_courier is filled exactly once.
-                order.assignCourier(courier.getId());
+                // Binding the courier and moving the status happen as one business action.
+                order.startDelivery(courier.getId());
             }
             case COMPLETED -> {
                 Courier courier = requireCourierProfile(actor);
                 if (order.getCourierId() == null || !order.getCourierId().equals(courier.getId())) {
                     throw new IllegalStateException("Only the assigned courier can complete this order");
                 }
+                order.completeDelivery();
             }
             case CANCELLED -> {
                 boolean isOwner = actor.getRole() == Role.CLIENT && clientRepository
@@ -190,13 +195,13 @@ public class OrderService {
                 if (!isOwner && actor.getRole() != Role.ADMIN) {
                     throw new IllegalStateException("Only the order owner or an admin can cancel it");
                 }
+                order.cancel();
             }
             case CREATED ->
+                    // Unreachable: no action in the matrix targets CREATED.
                     throw new IllegalStateException("An order cannot be moved back to CREATED");
         }
 
-        // State pattern: validates the transition, then notifies observers.
-        order.changeStatus(newStatus);
         orderRepository.save(order);
         return order;
     }

@@ -15,8 +15,8 @@ import java.util.Set;
  *   COMPLETED, CANCELLED  (terminal)
  * </pre>
  * <p>Keeping the map on the enum (instead of scattering {@code if} checks across
- * services) makes the lifecycle a single source of truth: both
- * {@link Order#changeStatus(OrderStatus)} and the web layer rely on it.</p>
+ * services) makes the lifecycle a single source of truth: every semantic business
+ * action on {@link Order} validates its move through this map before applying it.</p>
  */
 public enum OrderStatus {
     CREATED,
