@@ -14,9 +14,11 @@ import com.delivery.repository.RestaurantRepository;
 import com.delivery.repository.UserRepository;
 import com.delivery.security.AuthorizationException;
 import com.delivery.service.AuthService;
+import com.delivery.service.OrderActionPolicy;
 import com.delivery.service.OrderService;
 import com.delivery.service.ServiceGuards;
 import com.delivery.web.dto.CreateOrderRequest;
+import com.delivery.web.dto.OrderActionDto;
 import com.delivery.web.dto.OrderDto;
 import com.delivery.web.dto.OrderItemDto;
 import com.delivery.web.dto.StatusUpdateRequest;
@@ -72,7 +74,7 @@ public class OrderController {
             throw new AuthorizationException("Only administrators and couriers can list all orders");
         }
         List<OrderDto> orders = orderService.getAllOrders().stream()
-                .map(this::toDto)
+                .map(order -> toDto(order, role))
                 .toList();
         ctx.json(orders);
     }
@@ -95,7 +97,7 @@ public class OrderController {
                 .orElseThrow(() -> new IllegalArgumentException(
                         "User " + userId + " has no client profile"));
         List<OrderDto> orders = orderService.getOrderHistory(client.getId()).stream()
-                .map(this::toDto)
+                .map(order -> toDto(order, session.getRole()))
                 .toList();
         ctx.json(orders);
     }
@@ -106,7 +108,7 @@ public class OrderController {
         // The buyer is whoever holds the session token, never a body field.
         Order order = orderService.createOrderFromCart(
                 currentUserId(ctx), request.restaurantId(), request.deliveryAddress());
-        ctx.status(201).json(toDto(order));
+        ctx.status(201).json(toDto(order, requireSession(ctx).getRole()));
     }
 
     /** POST /api/orders/{id}/status — role-checked status transition. */
@@ -121,11 +123,18 @@ public class OrderController {
         }
         // The actor comes from the session; services validate role/district against it.
         Order order = orderService.updateStatus(orderId, newStatus, currentUserId(ctx));
-        ctx.json(toDto(order));
+        ctx.json(toDto(order, requireSession(ctx).getRole()));
     }
 
-    /** Domain -> DTO with denormalized names (one lookup per reference). */
-    private OrderDto toDto(Order order) {
+    /**
+     * Domain -> DTO with denormalized names (one lookup per reference).
+     *
+     * <p>{@code availableActions} is viewer-specific: the same order offers different
+     * buttons to a client, an admin and a courier. Computed from the very same
+     * {@link OrderActionPolicy} matrix that validates status updates, so the UI can
+     * never offer a button the backend would reject with 403.</p>
+     */
+    private OrderDto toDto(Order order, Role viewerRole) {
         String clientName = clientRepository.findById(order.getClientId())
                 .flatMap(c -> userRepository.findById(c.getIdUser()))
                 .map(User::getUsername)
@@ -138,6 +147,11 @@ public class OrderController {
                 .map(this::toItemDto)
                 .toList();
 
+        List<OrderActionDto> actions = OrderActionPolicy
+                .allowedActions(viewerRole, order.getStatus()).stream()
+                .map(a -> new OrderActionDto(a.name(), a.getTargetStatus().name(), a.getLabelRu()))
+                .toList();
+
         return new OrderDto(
                 order.getId(),
                 order.getClientId(), clientName,
@@ -147,7 +161,7 @@ public class OrderController {
                 order.getTotalPrice(),
                 order.getDeliveryAddress(),
                 order.getCreatedAt().toString(),
-                items);
+                items, actions);
     }
 
     private OrderItemDto toItemDto(OrderItem item) {
