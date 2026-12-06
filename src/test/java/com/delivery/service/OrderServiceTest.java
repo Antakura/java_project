@@ -24,6 +24,7 @@ import com.delivery.repository.impl.SqliteOrderRepository;
 import com.delivery.repository.impl.SqliteProductRepository;
 import com.delivery.repository.impl.SqliteRestaurantRepository;
 import com.delivery.repository.impl.SqliteUserRepository;
+import com.delivery.security.AuthorizationException;
 import com.delivery.strategy.FlatRateDeliveryStrategy;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -149,8 +150,10 @@ class OrderServiceTest {
         Order order = orderFromCart(pizzaPlace);
         orderService.updateStatus(order.getId(), OrderStatus.COOKING, adminUser.getId());
 
-        // COOKING -> DELIVERING skips READY_FOR_DELIVERY.
-        assertThrows(IllegalStateException.class, () ->
+        // COOKING -> DELIVERING skips READY_FOR_DELIVERY. No role's matrix offers
+        // this move from COOKING, so the policy gate rejects it (403) before any
+        // situational guard runs.
+        assertThrows(AuthorizationException.class, () ->
                 orderService.updateStatus(order.getId(), OrderStatus.DELIVERING, courierUser.getId()));
         assertEquals(OrderStatus.COOKING,
                 orderRepository.findById(order.getId()).orElseThrow().getStatus());
@@ -160,9 +163,12 @@ class OrderServiceTest {
     void terminalStatesCannotBeChanged() {
         cartService.addToCart(clientUser.getId(), margherita.getId());
         Order order = orderFromCart(pizzaPlace);
+        // Client cancellation is allowed exactly while the order is CREATED.
         orderService.updateStatus(order.getId(), OrderStatus.CANCELLED, clientUser.getId());
 
-        assertThrows(IllegalStateException.class, () ->
+        // A cancelled order has no actions for anyone: even the courier's COMPLETED
+        // is rejected by the policy gate (403), not just by state validation.
+        assertThrows(AuthorizationException.class, () ->
                 orderService.updateStatus(order.getId(), OrderStatus.COMPLETED, courierUser.getId()));
     }
 
@@ -173,9 +179,12 @@ class OrderServiceTest {
         orderService.updateStatus(order.getId(), OrderStatus.COOKING, adminUser.getId());
         orderService.updateStatus(order.getId(), OrderStatus.READY_FOR_DELIVERY, adminUser.getId());
 
-        assertThrows(IllegalStateException.class, () ->
+        // Only the courier's matrix contains START_DELIVERY for READY_FOR_DELIVERY,
+        // so any other role is stopped by the policy gate (403) — a handcrafted
+        // fetch() from a client or admin session cannot start or finish a delivery.
+        assertThrows(AuthorizationException.class, () ->
                 orderService.updateStatus(order.getId(), OrderStatus.DELIVERING, clientUser.getId()));
-        assertThrows(IllegalStateException.class, () ->
+        assertThrows(AuthorizationException.class, () ->
                 orderService.updateStatus(order.getId(), OrderStatus.DELIVERING, adminUser.getId()));
     }
 
