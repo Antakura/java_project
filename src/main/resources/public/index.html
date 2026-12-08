@@ -104,9 +104,36 @@
     button.btn.cancel:hover { background: #b91c1c; }
     button.btn:disabled { opacity: .5; cursor: default; }
 
+    /* Quantity stepper (− N +) — shared by the menu and the cart.
+       While the cart holds 0 units of a product the same slot shows the
+       regular "В корзину" button instead. */
+    .qty-control { display: inline-flex; justify-content: center; }
+    .qty-control.stepper {
+      align-items: center;
+      gap: 2px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #fff;
+      padding: 2px;
+    }
+    .qty-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1;
+      color: var(--accent);
+      cursor: pointer;
+    }
+    .qty-btn:hover { background: #ffefe8; }
+    .qty-num { min-width: 24px; text-align: center; font-weight: 700; }
+
     .cart-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--border); }
     .cart-item:last-of-type { border-bottom: none; }
-    .cart-item .qty { color: var(--muted); font-size: 13px; }
     .subtotal { margin-top: 10px; text-align: right; font-weight: 700; }
 
     .checkout-form { display: flex; gap: 8px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
@@ -267,7 +294,8 @@
     let state = {
       session: null,           // { username, role } from GET /api/auth/me
       products: [],
-      restaurants: []
+      restaurants: [],
+      cartQuantities: {}       // productId -> quantity; the single source of truth for the steppers
     };
 
     // ---------- Утилиты ----------
@@ -324,6 +352,106 @@
     }
 
     const fmtPrice = (v) => v.toFixed(2).replace(".", ",") + " ₽";
+    const round2 = (v) => Math.round(v * 100) / 100;
+
+    // ---------- Контроль количества (меню + корзина) ----------
+    // One shared control for both places: "В корзину" while the cart holds zero
+    // units of the product, the − N + stepper otherwise. Minus on the last unit
+    // removes the line on the server (CartService.decrementItem) and the control
+    // switches back to the "В корзину" button — the quantity can never go below
+    // one or turn negative.
+    const cartQty = (productId) => state.cartQuantities[productId] || 0;
+
+    function totalCartQty() {
+      return Object.values(state.cartQuantities).reduce((s, q) => s + q, 0);
+    }
+
+    /** Sync the local quantity map + badge from a grouped GET /api/cart response. */
+    function rememberQuantities(cart) {
+      state.cartQuantities = {};
+      for (const lines of Object.values(cart)) {
+        for (const line of lines) state.cartQuantities[line.productId] = line.quantity;
+      }
+      setBadge(totalCartQty());
+    }
+
+    /** Re-fetch the cart to refresh quantities (e.g. after checkout or logout edge cases). */
+    async function refreshCartQuantities() {
+      // Non-clients have no cart at all (the server answers 403) — skip the call.
+      if (!sessionIsClient()) { state.cartQuantities = {}; setBadge(0); return; }
+      try {
+        rememberQuantities(await api("/api/cart"));
+      } catch (e) { /* не критично */ }
+    }
+
+    /**
+     * Builds the "В корзину" button / − N + stepper for one product.
+     * @param {{id: number, name: string}} product
+     * @param {Function} [onQtyChanged] called after every successful +/- (the cart
+     *        uses it to refresh the line total and the card subtotal in place).
+     */
+    function buildQtyControl(product, onQtyChanged) {
+      const wrap = document.createElement("div");
+      wrap.className = "qty-control";
+
+      function draw() {
+        wrap.innerHTML = "";
+        const qty = cartQty(product.id);
+        if (qty > 0) {
+          const minus = document.createElement("button");
+          minus.className = "qty-btn";
+          minus.textContent = "−";
+          minus.title = "Убрать одну штуку";
+          minus.onclick = () => adjustQty(-1);
+
+          const num = document.createElement("span");
+          num.className = "qty-num";
+          num.textContent = qty;
+
+          const plus = document.createElement("button");
+          plus.className = "qty-btn";
+          plus.textContent = "+";
+          plus.title = "Добавить одну штуку";
+          plus.onclick = () => adjustQty(+1);
+
+          wrap.classList.add("stepper");
+          wrap.append(minus, num, plus);
+        } else {
+          // Quantity is zero (or was never added) — the slot returns the button.
+          wrap.classList.remove("stepper");
+          const btn = document.createElement("button");
+          btn.className = "btn";
+          btn.textContent = "В корзину";
+          btn.onclick = () => adjustQty(+1);
+          wrap.append(btn);
+        }
+      }
+
+      async function adjustQty(delta) {
+        try {
+          // Cart owner is taken from the session on the server — no userId in the URL.
+          if (delta > 0) {
+            await api("/api/cart/add", { method: "POST", body: JSON.stringify({ productId: product.id }) });
+            const wasEmpty = cartQty(product.id) === 0;
+            state.cartQuantities[product.id] = cartQty(product.id) + 1;
+            // The chatty toast only on the first unit — repeated +/− would spam it.
+            if (wasEmpty) toast(`«${product.name}» добавлено в корзину`);
+          } else {
+            await api("/api/cart/decrease", { method: "POST", body: JSON.stringify({ productId: product.id }) });
+            const q = cartQty(product.id) - 1;
+            // The server deleted the last unit — mirror that locally, never below zero.
+            if (q <= 0) delete state.cartQuantities[product.id];
+            else state.cartQuantities[product.id] = q;
+          }
+          setBadge(totalCartQty());
+          draw();
+          if (onQtyChanged) onQtyChanged();
+        } catch (e) { toast(e.message, true); }
+      }
+
+      draw();
+      return wrap;
+    }
 
 
 
@@ -370,23 +498,14 @@
 
           tr.append(nameTd, priceTd);
 
-          // Only clients can build an order — no "В корзину" button for anyone else.
+          // Only clients can build an order — no quantity controls for anyone else.
+          // The control renders itself from state: "В корзину" when the cart has
+          // zero units of this product, the − N + stepper otherwise.
           if (sessionIsClient()) {
             const btnTd = document.createElement("td");
-            btnTd.style.width = "120px";
+            btnTd.style.width = "140px";
             btnTd.style.textAlign = "center";
-            const btn = document.createElement("button");
-            btn.className = "btn";
-            btn.textContent = "В корзину";
-            btn.onclick = async () => {
-              try {
-                // Cart owner is taken from the session on the server — no userId in the URL.
-                await api("/api/cart/add", { method: "POST", body: JSON.stringify({ productId: p.id }) });
-                toast(`«${p.name}» добавлено в корзину`);
-                updateCartBadge();
-              } catch (e) { toast(e.message, true); }
-            };
-            btnTd.appendChild(btn);
+            btnTd.appendChild(buildQtyControl({ id: p.id, name: p.name }));
             tr.append(btnTd);
           }
           table.appendChild(tr);
@@ -407,7 +526,7 @@
         cart = await api("/api/cart");
       } catch (e) { toast(e.message, true); return; }
 
-      updateCartBadgeFrom(cart);
+      rememberQuantities(cart);
       const restaurantIds = Object.keys(cart);
       if (!restaurantIds.length) {
         panel.innerHTML = '<div class="empty">Корзина пуста. Выберите блюда во вкладке «Меню».</div>';
@@ -432,18 +551,25 @@
         title.textContent = restaurant ? restaurant.name : rid;
         card.appendChild(title);
 
+        // The card total is recomputed from the live quantities — the stepper may
+        // have changed them since the server rendered this cart.
+        const sub = document.createElement("div");
+        sub.className = "subtotal";
+        const refreshSubtotal = () => {
+          const total = items.reduce((s, line) =>
+            s + (cartQty(line.productId) > 0 ? round2(line.price * cartQty(line.productId)) : 0), 0);
+          sub.textContent = `Итого: ${fmtPrice(total)} + доставка`;
+        };
+
         for (const line of items) {
           const row = document.createElement("div");
           row.className = "cart-item";
 
           const name = document.createElement("span");
           name.textContent = line.name;
-          const qty = document.createElement("span");
-          qty.className = "qty";
-          qty.textContent = `× ${line.quantity}`;
+
           const price = document.createElement("span");
           price.className = "price";
-          price.textContent = fmtPrice(line.lineTotal);
 
           const removeBtn = document.createElement("button");
           removeBtn.className = "btn danger";
@@ -455,14 +581,22 @@
             } catch (e) { toast(e.message, true); }
           };
 
-          row.append(name, qty, price, removeBtn);
+          // Reflect the current quantity: stepper while the line is in the cart,
+          // "В корзину" button once minus removed the last unit (the price and
+          // the remove button hide until the product is added back).
+          const refreshRow = () => {
+            const q = cartQty(line.productId);
+            price.textContent = q > 0 ? fmtPrice(round2(line.price * q)) : "—";
+            removeBtn.style.display = q > 0 ? "" : "none";
+            refreshSubtotal();
+          };
+
+          row.append(name, buildQtyControl({ id: line.productId, name: line.name }, refreshRow), price, removeBtn);
+          refreshRow();
           card.appendChild(row);
         }
 
-        const total = items.reduce((s, line) => s + line.lineTotal, 0);
-        const sub = document.createElement("div");
-        sub.className = "subtotal";
-        sub.textContent = `Итого: ${fmtPrice(total)} + доставка`;
+        refreshSubtotal();
         card.appendChild(sub);
 
         // Checkout: one restaurant's part of the cart becomes one order.
@@ -495,7 +629,10 @@
               })
             });
             toast("Заказ оформлен!");
-            updateCartBadge();
+            // The server dropped this restaurant's lines — resync and redraw the
+            // hidden menu too, so its steppers do not show a sold-out cart.
+            await refreshCartQuantities();
+            renderMenu();
             switchTab("orders");
           } catch (e) { toast(e.message, true); }
         };
@@ -511,27 +648,13 @@
         try {
           await api("/api/cart", { method: "DELETE" });
           toast("Корзина очищена");
+          state.cartQuantities = {};
+          setBadge(0);
+          renderMenu(); // steppers in the menu go back to "В корзину" buttons
           renderCart();
         } catch (e) { toast(e.message, true); }
       };
       panel.appendChild(clearBtn);
-    }
-
-    function updateCartBadgeFrom(cart) {
-      let count = 0;
-      for (const items of Object.values(cart)) {
-        for (const line of items) count += line.quantity;
-      }
-      setBadge(count);
-    }
-
-    async function updateCartBadge() {
-      // Non-clients have no cart at all (the server answers 403) — skip the call.
-      if (!sessionIsClient()) return;
-      try {
-        const cart = await api("/api/cart");
-        updateCartBadgeFrom(cart);
-      } catch (e) { /* не критично */ }
     }
 
     function setBadge(count) {
@@ -654,6 +777,7 @@
         el.innerHTML = "";
         el.classList.remove("active");
       }
+      state.cartQuantities = {};
       setBadge(0);
     }
 
@@ -669,8 +793,9 @@
       switchTab("menu");
       const roleLabel = ROLE_LABELS[session.role] || session.role;
       $("#sessionInfo").textContent = `${session.username} · ${roleLabel}`;
+      // Quantities first: the menu steppers must show what is already in the cart.
+      await refreshCartQuantities();
       await loadMenu();
-      updateCartBadge();
     }
 
     // Local-only logout: drop the token and switch back to the login screen.
