@@ -60,6 +60,19 @@ public class CartController {
         ctx.status(204).result();
     }
 
+    /**
+     * POST /api/cart/decrease — one unit less of a product. Removing the last
+     * unit deletes the line (see {@link CartService#decrementItem}), so the
+     * quantity can never go negative; the frontend reacts by showing the
+     * "add to cart" button again.
+     */
+    public void decreaseItem(Context ctx) {
+        long userId = requireClientUserId(ctx);
+        AddToCartRequest request = ctx.bodyAsClass(AddToCartRequest.class);
+        cartService.decrementItem(userId, request.productId());
+        ctx.status(204).result();
+    }
+
     /** DELETE /api/cart/item/{productId} — remove a whole line from the session cart. */
     public void removeItem(Context ctx) {
         long userId = requireClientUserId(ctx);

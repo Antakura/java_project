@@ -96,6 +96,7 @@ public class WebServer {
         // --- Cart (split by restaurant; owner = session user) ---
         app.get("/api/cart", cartController::getCart);
         app.post("/api/cart/add", cartController::addToCart);
+        app.post("/api/cart/decrease", cartController::decreaseItem);
         app.delete("/api/cart/item/{productId}", cartController::removeItem);
         app.delete("/api/cart", cartController::clearCart);
 

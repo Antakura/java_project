@@ -1,5 +1,5 @@
 package com.delivery.web.dto;
 
-/** Adds one unit of a product to the cart. */
+/** Product id for a cart quantity operation (POST /api/cart/add or /api/cart/decrease). */
 public record AddToCartRequest(long productId) {
 }
