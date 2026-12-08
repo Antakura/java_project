@@ -28,6 +28,18 @@ public class CartLine {
         return new CartLine(productId, quantity + 1);
     }
 
+    /**
+     * Returns a copy with the quantity decreased by one (immutability).
+     * A line always keeps at least one unit — decreasing the last one is
+     * the caller's signal to remove the line entirely, never to go negative.
+     */
+    public CartLine decrement() {
+        if (quantity <= 1) {
+            throw new IllegalStateException("Cannot decrease a cart line below 1 unit: " + this);
+        }
+        return new CartLine(productId, quantity - 1);
+    }
+
     public long getProductId() {
         return productId;
     }

@@ -48,6 +48,24 @@ public class CartService {
                 .compute(productId, (id, line) -> line == null ? new CartLine(id, 1) : line.increment());
     }
 
+    /**
+     * Removes one unit of a product from the cart. When the LAST unit leaves,
+     * the whole line is removed — the quantity can never reach zero or go
+     * negative (the frontend maps that event back to the "add to cart" button).
+     * No-op if the product is not in the cart.
+     */
+    public void decrementItem(long userId, long productId) {
+        Map<Long, CartLine> cart = carts.get(userId);
+        if (cart == null) {
+            return;
+        }
+        // Returning null from computeIfPresent removes the mapping — that is how
+        // "minus on the last unit" deletes the line instead of storing qty 0.
+        // The whole update is atomic, so rapid double clicks cannot race it negative.
+        cart.computeIfPresent(productId, (id, line) ->
+                line.getQuantity() > 1 ? line.decrement() : null);
+    }
+
     /** Removes a whole line from the cart. No-op if the product is not in it. */
     public void removeItem(long userId, long productId) {
         Map<Long, CartLine> cart = carts.get(userId);
