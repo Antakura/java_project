@@ -149,7 +149,7 @@ public class OrderController {
 
         List<OrderActionDto> actions = OrderActionPolicy
                 .allowedActions(viewerRole, order.getStatus()).stream()
-                .map(a -> new OrderActionDto(a.name(), a.getTargetStatus().name(), a.getLabelRu()))
+                .map(a -> new OrderActionDto(a.getName(), a.getTargetStatus().name(), a.getLabelRu()))
                 .toList();
 
         return new OrderDto(

@@ -8,7 +8,7 @@ package com.delivery.web.dto;
  * guesses permissions itself; hiding a button is cosmetic, while the same policy
  * re-validates every incoming request in {@code OrderService}.</p>
  *
- * @param action       enum name (e.g. {@code CANCEL_ORDER}) — lets the UI style actions
+ * @param action       action name (e.g. {@code CANCEL_ORDER}) — lets the UI style actions
  *                     (red cancel button) without comparing human-readable text
  * @param targetStatus status the order moves to; sent back to the status endpoint
  * @param labelRu      Russian button caption

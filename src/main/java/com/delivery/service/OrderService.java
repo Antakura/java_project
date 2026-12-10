@@ -34,11 +34,11 @@ import java.util.Set;
  *   <li><b>Strategy:</b> the delivery fee comes from an injected
  *       {@link DeliveryCostStrategy} — pricing policy is swappable without
  *       touching this class.</li>
- *   <li><b>State (tabular):</b> every status move goes through a semantic business
- *       action on {@link Order} ({@code startCooking()}, {@code cancel()} and friends),
- *       each validated against the transition map on {@link OrderStatus}. This service
- *       decides <i>who is allowed to ask</i>; the order itself decides <i>whether the
- *       move is legal</i>.</li>
+ *   <li><b>State:</b> every status move goes through a semantic business action on
+ *       {@link Order} ({@code startCooking()}, {@code cancel()} and friends); the order
+ *       delegates the action to its current {@code OrderState} object, which applies
+ *       the transition or rejects it. This service decides <i>who is allowed to ask</i>;
+ *       the order's state decides <i>whether the move is legal</i>.</li>
  *   <li><b>Observer:</b> freshly created orders get the registered observers
  *       attached, so every later status change fans out to console/notifiers.</li>
  * </ul>
@@ -146,8 +146,8 @@ public class OrderService {
      *       only by the owning client or an admin. Rejection → {@link IllegalStateException} (409).</li>
      *   <li><b>Semantic business actions</b> — the order only changes status through
      *       methods like {@link Order#startCooking()} or {@link Order#cancel()}; each
-     *       revalidates its move against the transition map on {@link OrderStatus}
-     *       and notifies observers, as a last line of defense.</li>
+     *       delegates to the order's current {@code OrderState}, which applies the
+     *       transition or rejects it and notifies observers, as a last line of defense.</li>
      * </ol>
      */
     public Order updateStatus(long orderId, OrderStatus newStatus, long actorUserId) {

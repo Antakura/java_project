@@ -12,10 +12,11 @@ import java.util.List;
  *
  * <h2>Patterns used here</h2>
  * <ul>
- *   <li><b>State pattern (tabular form):</b> status changes only through semantic
- *       business actions ({@link #startCooking()}, {@link #cancel()} and friends);
- *       each validates its move against the transition map declared on
- *       {@link OrderStatus} — illegal moves throw instead of silently corrupting state.</li>
+ *   <li><b>State pattern (class form):</b> the order is the Context and holds a
+ *       reference to its current {@link OrderState} object; every business action
+ *       ({@link #startCooking()}, {@link #cancel()} and friends) is delegated to
+ *       that state, which either performs the transition or throws — illegal moves
+ *       cannot silently corrupt the lifecycle.</li>
  *   <li><b>Observer pattern:</b> the order is a Subject — status changes notify all
  *       registered {@link OrderObserver}s (console log, client/courier notifiers).</li>
  *   <li><b>Factory Method with two entry points</b> (see below) — this is also the
@@ -47,7 +48,8 @@ public class Order extends AbstractEntity {
     private final long restaurantId;
     /** FK -> couriers.id, nullable until a courier takes the delivery. */
     private Long courierId;
-    private OrderStatus status;
+    /** State pattern: the current lifecycle state object — replaces the raw status field. */
+    private OrderState state;
     /** Goods total + delivery fee, fixed at creation time. */
     private final double totalPrice;
     private final String deliveryAddress;
@@ -63,7 +65,7 @@ public class Order extends AbstractEntity {
         this.clientId = clientId;
         this.restaurantId = restaurantId;
         this.courierId = courierId;
-        this.status = status;
+        this.state = OrderState.of(status);
         this.totalPrice = totalPrice;
         this.deliveryAddress = deliveryAddress;
         this.createdAt = createdAt;
@@ -108,27 +110,28 @@ public class Order extends AbstractEntity {
      * Invariant: lines can only be added in {@code CREATED} state.
      */
     public void addItem(OrderItem item) {
-        if (status != OrderStatus.CREATED) {
+        if (getStatus() != OrderStatus.CREATED) {
             throw new IllegalStateException(
-                    "Cannot add items to an order that is already " + status);
+                    "Cannot add items to an order that is already " + getStatus());
         }
         items.add(item);
     }
 
     // --- Business actions ------------------------------------------------------
     // The only way an order changes its status. A caller never sets a raw target
-    // status; it asks for a semantic action ("start cooking", "cancel"), and each
-    // method checks that the lifecycle allows it — tabular State pattern on
-    // {@link OrderStatus} — then notifies observers.
+    // status; it asks for a semantic action ("start cooking", "cancel"), and the
+    // order delegates the call to its current {@link OrderState} — the State
+    // pattern. A state either performs the transition and notifies observers, or
+    // rejects the action; the lifecycle graph lives in the state classes, not here.
 
     /** Admin accepts the order into cooking: CREATED -> COOKING. */
     public void startCooking() {
-        transitionTo(OrderStatus.COOKING);
+        state.startCooking(this);
     }
 
     /** Admin marks the finished dish as ready for pickup: COOKING -> READY_FOR_DELIVERY. */
     public void markReadyForDelivery() {
-        transitionTo(OrderStatus.READY_FOR_DELIVERY);
+        state.markReadyForDelivery(this);
     }
 
     /**
@@ -138,27 +141,26 @@ public class Order extends AbstractEntity {
      * action that moves the status.
      */
     public void startDelivery(long courierId) {
-        assignCourier(courierId);
-        transitionTo(OrderStatus.DELIVERING);
+        state.startDelivery(this, courierId);
     }
 
     /** Courier confirms the drop-off: DELIVERING -> COMPLETED. */
     public void completeDelivery() {
-        transitionTo(OrderStatus.COMPLETED);
+        state.completeDelivery(this);
     }
 
     /** Cancels the order — legal only while it has not left the pre-pickup stages. */
     public void cancel() {
-        transitionTo(OrderStatus.CANCELLED);
+        state.cancel(this);
     }
 
-    /** Validates the move against the transition map, then applies it and notifies. */
-    private void transitionTo(OrderStatus target) {
-        if (!status.canTransitionTo(target)) {
-            throw new IllegalStateException(
-                    "Illegal status transition: " + status + " -> " + target);
-        }
-        this.status = target;
+    /**
+     * State pattern hook: installs the next state object and notifies observers.
+     * Package-private on purpose — only {@link OrderState} implementations may
+     * move the lifecycle forward.
+     */
+    void setState(OrderState next) {
+        this.state = next;
         notifyObservers();
     }
 
@@ -166,13 +168,15 @@ public class Order extends AbstractEntity {
      * Binds a courier to the order (fills the nullable {@code id_courier} FK).
      * Invariants: once — and only while the order is not terminal.
      * Implementation detail of {@link #startDelivery(long)}: binding happens exactly
-     * when delivery starts, never as a separate operation.
+     * when delivery starts, never as a separate operation. Invoked by the
+     * {@link OrderState.ReadyForDelivery} state right before it moves the order
+     * to {@code DELIVERING}.
      */
-    private void assignCourier(long courierId) {
+    void assignCourier(long courierId) {
         if (courierId <= 0) {
             throw new IllegalArgumentException("Invalid courier id: " + courierId);
         }
-        if (status == OrderStatus.COMPLETED || status == OrderStatus.CANCELLED) {
+        if (getStatus() == OrderStatus.COMPLETED || getStatus() == OrderStatus.CANCELLED) {
             throw new IllegalStateException("Cannot assign a courier to a finished order");
         }
         if (this.courierId != null && this.courierId != courierId) {
@@ -212,7 +216,7 @@ public class Order extends AbstractEntity {
     }
 
     public OrderStatus getStatus() {
-        return status;
+        return state.getStatus();
     }
 
     public double getTotalPrice() {
@@ -235,6 +239,6 @@ public class Order extends AbstractEntity {
     @Override
     public String toString() {
         return "Order[id=" + id + ", client=" + clientId + ", restaurant=" + restaurantId
-                + ", status=" + status + ", total=" + totalPrice + "]";
+                + ", status=" + getStatus() + ", total=" + totalPrice + "]";
     }
 }
