@@ -18,10 +18,6 @@ import static com.delivery.web.Contexts.pathId;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Catalog endpoints: restaurants (Главная), menus (Страница ресторана),
- * districts and the admin product table.
- */
 public class CatalogController {
 
     private final CatalogService catalogService;
@@ -36,7 +32,6 @@ public class CatalogController {
         this.restaurantRepository = restaurantRepository;
     }
 
-    /** GET /api/restaurants — cards for the main page. */
     public void getRestaurants(Context ctx) {
         List<RestaurantDto> restaurants = catalogService.getRestaurants().stream()
                 .map(this::toRestaurantDto)
@@ -44,7 +39,6 @@ public class CatalogController {
         ctx.json(restaurants);
     }
 
-    /** GET /api/restaurants/{id} — the restaurant page: header + orderable menu. */
     public void getRestaurantMenu(Context ctx) {
         long id = pathId(ctx, "id");
         Restaurant restaurant = catalogService.getRestaurants().stream()
@@ -59,7 +53,6 @@ public class CatalogController {
                 "products", products));
     }
 
-    /** GET /api/products — every product (admin table). */
     public void getAllProducts(Context ctx) {
         List<ProductDto> products = catalogService.getAllProducts().stream()
                 .map(this::toProductDtoWithRestaurantName)
@@ -67,7 +60,6 @@ public class CatalogController {
         ctx.json(products);
     }
 
-    /** GET /api/districts — for the courier's district selector. */
     public void getDistricts(Context ctx) {
         List<DistrictDto> districts = districtRepository.findAll().stream()
                 .map(d -> new DistrictDto(d.getId(), d.getName()))
@@ -75,11 +67,8 @@ public class CatalogController {
         ctx.json(districts);
     }
 
-    /** PUT /api/products/{id} — admin edit by id (partial update). */
     public void updateProduct(Context ctx) {
         long id = pathId(ctx, "id");
-        // The acting admin comes from the session; CatalogService still verifies
-        // the role and rejects non-admin actors with AuthorizationException.
         long actorId = currentUserId(ctx);
         UpdateProductRequest request = ctx.bodyAsClass(UpdateProductRequest.class);
         Product updated = catalogService.updateProductAsAdmin(

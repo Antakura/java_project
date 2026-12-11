@@ -10,10 +10,6 @@ import java.sql.SQLException;
 import java.util.HashSet;
 import java.util.Set;
 
-/**
- * SQLite implementation of {@link DistrictRepository}, including the
- * {@code district_neighbors} adjacency graph.
- */
 public class SqliteDistrictRepository extends AbstractSqliteRepository<District> implements DistrictRepository {
 
     public SqliteDistrictRepository(Connection connection) {
@@ -42,10 +38,6 @@ public class SqliteDistrictRepository extends AbstractSqliteRepository<District>
         return district;
     }
 
-    /**
-     * Inserts one directed edge of the adjacency graph. Callers insert both
-     * directions to keep the graph symmetric and queries trivial.
-     */
     public void addNeighbor(long districtId, long neighborDistrictId) {
         update("INSERT OR IGNORE INTO district_neighbors (id_district, id_neighbor_district) VALUES (?, ?)",
                 ps -> {
@@ -63,7 +55,6 @@ public class SqliteDistrictRepository extends AbstractSqliteRepository<District>
 
     @Override
     public void delete(long id) {
-        // Remove the graph edges first, then the district — one atomic unit.
         inTransaction("Error deleting district", () -> {
             executeUpdate("DELETE FROM district_neighbors WHERE id_district = ? OR id_neighbor_district = ?",
                     ps -> {

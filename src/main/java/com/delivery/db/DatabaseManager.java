@@ -7,34 +7,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 
-/**
- * Owns the SQLite connection and the schema lifecycle.
- *
- * <h2>Schema</h2>
- * The DDL below implements the target relational model (1NF/3NF, no JSON blobs,
- * no mixed-role columns):
- * <pre>
- *   users(id, username, password_hash, password_salt, role)
- *   clients(id, id_user FK, phone, default_address)
- *   couriers(id, id_user FK, id_current_district FK nullable, is_on_shift)
- *   restaurants(id, name, address, id_district FK)
- *   products(id, name, description, price, image_url, is_available, id_restaurant FK)
- *   districts(id, name)
- *   district_neighbors(id_district FK, id_neighbor_district FK)  -- adjacency graph
- *   orders(id, id_client FK, id_restaurant FK, id_courier FK nullable,
- *          status, total_price, delivery_address, created_at)
- *   order_items(id, id_order FK, id_product FK, quantity, price_at_order)
- * </pre>
- *
- * <h2>Migration strategy</h2>
- * A {@code schema_version} table records which DDL generation is in place. If the
- * stored version differs from {@link #SCHEMA_VERSION}, all tables are dropped and
- * recreated (and re-seeded by {@code Main}). For an educational project this
- * "reset on bump" approach is simpler and safer than a chain of ALTER scripts,
- * and it cleanly handles the legacy database file that shipped with the old schema.
- */
 public class DatabaseManager {
-    /** Bump this number whenever the DDL below changes. */
     private static final int SCHEMA_VERSION = 4;
 
     private static final String DEFAULT_DB_URL = "jdbc:sqlite:nyam_nyam.db";
@@ -45,13 +18,9 @@ public class DatabaseManager {
         this(DEFAULT_DB_URL);
     }
 
-    /**
-     * @param jdbcUrl any SQLite URL, e.g. {@code jdbc:sqlite::memory:} for tests.
-     */
     public DatabaseManager(String jdbcUrl) {
         try {
             connection = DriverManager.getConnection(jdbcUrl);
-            // Enforce referential integrity (SQLite has it off by default).
             try (Statement statement = connection.createStatement()) {
                 statement.execute("PRAGMA foreign_keys = ON");
             }
@@ -73,7 +42,6 @@ public class DatabaseManager {
     }
 
     private int readSchemaVersion() throws SQLException {
-        // The table may not exist on a brand-new file.
         try (Statement statement = connection.createStatement();
              ResultSet rs = statement.executeQuery(
                      "SELECT name FROM sqlite_master WHERE type='table' AND name='schema_version'")) {
@@ -95,7 +63,6 @@ public class DatabaseManager {
         }
     }
 
-    /** Drop order respects foreign keys (children first). */
     private void dropAllTables() throws SQLException {
         String[] tables = {"order_items", "orders", "district_neighbors", "products",
                 "restaurants", "couriers", "clients", "users", "districts", "schema_version"};
@@ -113,7 +80,6 @@ public class DatabaseManager {
                             "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
                             "username TEXT NOT NULL UNIQUE, " +
                             "password_hash TEXT NOT NULL, " +
-                            // Random per-user salt for password hashing (see PasswordHasher).
                             "password_salt TEXT NOT NULL, " +
                             "role TEXT NOT NULL CHECK(role IN ('client', 'admin', 'courier')))");
 
@@ -136,7 +102,6 @@ public class DatabaseManager {
                             "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
                             "name TEXT NOT NULL UNIQUE)");
 
-            // Adjacency graph of districts: symmetric edges are stored explicitly.
             statement.execute(
                     "CREATE TABLE district_neighbors (" +
                             "id_district INTEGER NOT NULL REFERENCES districts(id), " +

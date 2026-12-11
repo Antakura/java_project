@@ -1,16 +1,8 @@
 package com.delivery.model;
 
-/**
- * A restaurant that sells products.
- *
- * <p>The district is now a foreign key ({@code id_district}) to the {@code districts}
- * table instead of an enum constant, matching the target schema. Restaurants are
- * immutable: per the specification only products are edited by the admin.</p>
- */
 public class Restaurant extends AbstractEntity {
     private final String name;
     private final String address;
-    /** FK -> districts.id. */
     private final long districtId;
 
     public Restaurant(String name, String address, long districtId) {

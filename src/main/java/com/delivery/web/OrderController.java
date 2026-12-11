@@ -30,14 +30,6 @@ import static com.delivery.web.Contexts.requireSession;
 
 import java.util.List;
 
-/**
- * Order endpoints: checkout, history and status transitions.
- *
- * <p>This is the endpoint family that used to crash with
- * "Cannot add products to an order that is already COOKING": every read now goes
- * through {@code Order.rehydrate(...)} in the repository, so listing orders works
- * at any lifecycle stage.</p>
- */
 public class OrderController {
 
     private final OrderService orderService;
@@ -58,17 +50,7 @@ public class OrderController {
         this.productRepository = productRepository;
     }
 
-    /**
-     * GET /api/orders — all orders (admin view).
-     *
-     * <p>A thin role gate lives here on purpose: OrderService.getAllOrders() has no
-     * actor at all, so there is nothing for a service-level check to attach to.
-     * The project's principle stays intact — deep business rules live in services,
-     * while this endpoint only filters "who may see the whole table".</p>
-     */
     public void getAllOrders(Context ctx) {
-        // Operational staff only: admins audit the whole board, couriers need the
-        // order list to pick up deliveries. Clients must use their own history.
         Role role = requireSession(ctx).getRole();
         if (role != Role.ADMIN && role != Role.COURIER) {
             throw new AuthorizationException("Only administrators and couriers can list all orders");
@@ -79,13 +61,6 @@ public class OrderController {
         ctx.json(orders);
     }
 
-    /**
-     * GET /api/orders/user/{userId} — order history of one client.
-     *
-     * <p>Access rule: a user may read their own history; administrators may read
-     * anyone's (support/audit view). The session supplies both the caller id and
-     * the role, so neither can be spoofed.</p>
-     */
     public void getClientHistory(Context ctx) {
         long userId = pathId(ctx, "userId");
         AuthService.Session session = requireSession(ctx);
@@ -102,16 +77,13 @@ public class OrderController {
         ctx.json(orders);
     }
 
-    /** POST /api/orders — checkout one restaurant's part of the cart. */
     public void createOrder(Context ctx) {
         CreateOrderRequest request = ctx.bodyAsClass(CreateOrderRequest.class);
-        // The buyer is whoever holds the session token, never a body field.
         Order order = orderService.createOrderFromCart(
                 currentUserId(ctx), request.restaurantId(), request.deliveryAddress());
         ctx.status(201).json(toDto(order, requireSession(ctx).getRole()));
     }
 
-    /** POST /api/orders/{id}/status — role-checked status transition. */
     public void updateStatus(Context ctx) {
         long orderId = pathId(ctx, "id");
         StatusUpdateRequest request = ctx.bodyAsClass(StatusUpdateRequest.class);
@@ -121,19 +93,10 @@ public class OrderController {
         } catch (IllegalArgumentException | NullPointerException e) {
             throw new IllegalArgumentException("Unknown status: " + request.status());
         }
-        // The actor comes from the session; services validate role/district against it.
         Order order = orderService.updateStatus(orderId, newStatus, currentUserId(ctx));
         ctx.json(toDto(order, requireSession(ctx).getRole()));
     }
 
-    /**
-     * Domain -> DTO with denormalized names (one lookup per reference).
-     *
-     * <p>{@code availableActions} is viewer-specific: the same order offers different
-     * buttons to a client, an admin and a courier. Computed from the very same
-     * {@link OrderActionPolicy} matrix that validates status updates, so the UI can
-     * never offer a button the backend would reject with 403.</p>
-     */
     private OrderDto toDto(Order order, Role viewerRole) {
         String clientName = clientRepository.findById(order.getClientId())
                 .flatMap(c -> userRepository.findById(c.getIdUser()))

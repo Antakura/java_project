@@ -9,9 +9,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
 
-/**
- * SQLite implementation of {@link ProductRepository}.
- */
 public class SqliteProductRepository extends AbstractSqliteRepository<Product> implements ProductRepository {
 
     public SqliteProductRepository(Connection connection) {

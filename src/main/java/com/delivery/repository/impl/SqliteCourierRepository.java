@@ -9,9 +9,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Optional;
 
-/**
- * SQLite implementation of {@link CourierRepository}.
- */
 public class SqliteCourierRepository extends AbstractSqliteRepository<Courier> implements CourierRepository {
 
     public SqliteCourierRepository(Connection connection) {

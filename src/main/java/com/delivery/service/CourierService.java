@@ -7,13 +7,6 @@ import com.delivery.repository.CourierRepository;
 import com.delivery.repository.DistrictRepository;
 import com.delivery.repository.UserRepository;
 
-/**
- * Courier service: work district and shift management.
- *
- * <p>All state changes go through the invariants on {@link Courier} itself
- * (no district change mid-shift, no shift without a district); this service only
- * adds the role check ("only couriers may do courier things") and persistence.</p>
- */
 public class CourierService {
 
     private final UserRepository userRepository;
@@ -28,13 +21,11 @@ public class CourierService {
         this.districtRepository = districtRepository;
     }
 
-    /** The courier profile of a user (must be a COURIER). */
     public Courier getProfile(long userId) {
         User user = requireCourierUser(userId);
         return ServiceGuards.requireCourierProfile(courierRepository, user.getId());
     }
 
-    /** Chooses the work district. Rejected while on shift (model invariant). */
     public Courier changeDistrict(long actorUserId, long districtId) {
         User user = requireCourierUser(actorUserId);
         districtRepository.findById(districtId)
@@ -45,7 +36,6 @@ public class CourierService {
         return courier;
     }
 
-    /** Opens a shift. Requires a chosen district (model invariant). */
     public Courier startShift(long actorUserId) {
         User user = requireCourierUser(actorUserId);
         Courier courier = getProfile(user.getId());
@@ -54,7 +44,6 @@ public class CourierService {
         return courier;
     }
 
-    /** Closes the current shift. */
     public Courier endShift(long actorUserId) {
         User user = requireCourierUser(actorUserId);
         Courier courier = getProfile(user.getId());

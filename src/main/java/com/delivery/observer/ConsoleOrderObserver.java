@@ -1,8 +1,5 @@
 package com.delivery.observer;
 
-/**
- * Logs every order status change to the console.
- */
 public class ConsoleOrderObserver extends AbstractOrderNotifier {
 
     public ConsoleOrderObserver() {

@@ -1,9 +1,5 @@
 package com.delivery.strategy;
 
-/**
- * Strategy #1: a fixed fee for every order, no matter how big.
- * The simplest real-world pricing model ("доставка 99 ₽").
- */
 public class FlatRateDeliveryStrategy extends AbstractDeliveryCostStrategy {
     private final double rate;
 

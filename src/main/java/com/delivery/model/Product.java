@@ -1,20 +1,11 @@
 package com.delivery.model;
 
-/**
- * A product sold by a restaurant.
- *
- * <p><b>Mutability policy:</b> the specification requires the admin to modify products
- * by id, so business fields are mutable — but only through validating methods
- * (encapsulation). The identity ({@code id}) and the owning restaurant
- * ({@code restaurantId}) never change after creation.</p>
- */
 public class Product extends AbstractEntity {
     private String name;
     private String description;
     private double price;
     private String imageUrl;
     private boolean available;
-    /** FK -> restaurants.id: immutable ownership. */
     private final long restaurantId;
 
     public Product(String name, String description, double price,
@@ -36,7 +27,6 @@ public class Product extends AbstractEntity {
         this.restaurantId = restaurantId;
     }
 
-    /** Admin edit: rename the product. */
     public void updateName(String name) {
         if (name == null || name.isBlank()) {
             throw new IllegalArgumentException("Product name must not be blank");
@@ -44,12 +34,10 @@ public class Product extends AbstractEntity {
         this.name = name.trim();
     }
 
-    /** Admin edit: change the description (may be empty). */
     public void updateDescription(String description) {
         this.description = description == null ? "" : description.trim();
     }
 
-    /** Admin edit: change the price. Must stay positive. */
     public void updatePrice(double price) {
         if (price <= 0) {
             throw new IllegalArgumentException("Product price must be positive: " + price);
@@ -57,7 +45,6 @@ public class Product extends AbstractEntity {
         this.price = price;
     }
 
-    /** Admin edit: toggle availability (hidden from the menu when false). */
     public void setAvailable(boolean available) {
         this.available = available;
     }

@@ -39,59 +39,31 @@ import com.delivery.web.WebServer;
 
 import java.util.List;
 
-/**
- * Composition root of the application.
- *
- * <p><b>Layered Architecture:</b> this is the ONLY place where concrete classes are
- * wired together (dependency injection by constructor). Every other layer depends on
- * abstractions: services depend on repository interfaces, controllers depend on
- * services, and the web server depends on everything above. Swapping SQLite for any
- * other storage means changing only this file.</p>
- *
- * <p><b>Patterns wired here:</b></p>
- * <ul>
- *   <li><b>Strategy + Factory Method:</b> the delivery fee policy is created by
- *       {@link DeliveryCostStrategyFactory} and injected into {@code OrderService};</li>
- *   <li><b>Observer:</b> all observers (console log, client notifier, courier
- *       notifier) are registered once and attached to every new order;</li>
- *   <li><b>Repository:</b> concrete SQLite implementations stand in for the
- *       repository interfaces used by services.</li>
- * </ul>
- */
 public class Main {
 
     public static void main(String[] args) {
         System.out.println("Starting NyamNyam System...");
 
-        // 1. Persistence: one shared SQLite connection, schema auto-migrated to v2.
         DatabaseManager db = new DatabaseManager();
 
-        // 2. Repositories (concrete implementations behind interfaces).
         UserRepository userRepository = new SqliteUserRepository(db.getConnection());
         ClientRepository clientRepository = new SqliteClientRepository(db.getConnection());
         CourierRepository courierRepository = new SqliteCourierRepository(db.getConnection());
-        // The concrete class is kept in a variable because addNeighbor() (adjacency
-        // graph edges) is a storage-level operation not part of the domain interface.
         SqliteDistrictRepository districtRepository = new SqliteDistrictRepository(db.getConnection());
         RestaurantRepository restaurantRepository = new SqliteRestaurantRepository(db.getConnection());
         ProductRepository productRepository = new SqliteProductRepository(db.getConnection());
         OrderRepository orderRepository = new SqliteOrderRepository(db.getConnection());
 
-        // 3. Services (business logic, depend on repository interfaces only).
-        // One shared PasswordHasher for seeding and login verification (stateless, thread-safe).
         PasswordHasher passwordHasher = new PasswordHasher();
         AuthService authService = new AuthService(userRepository, passwordHasher);
 
         CartService cartService = new CartService(productRepository);
 
-        // Strategy + Factory Method: "free delivery above 2000 rubles, otherwise 150".
         DeliveryCostStrategyFactory strategyFactory =
                 new DeliveryCostStrategyFactory(150.0, 150.0, 2000.0);
         DeliveryCostStrategy deliveryFee =
                 strategyFactory.create(DeliveryCostStrategyFactory.Mode.THRESHOLD_FREE);
 
-        // Observer pattern: every status change of a new order is fanned out to all
-        // registered observers (console + client/courier notifications).
         List<OrderObserver> observers = List.of(
                 new ConsoleOrderObserver(),
                 new ClientNotifier(),
@@ -107,11 +79,9 @@ public class Main {
         CatalogService catalogService = new CatalogService(
                 userRepository, restaurantRepository, productRepository);
 
-        // 4. Demo data (idempotent: skipped when the database is already populated).
         seedIfEmpty(userRepository, clientRepository, courierRepository,
                 districtRepository, restaurantRepository, productRepository, passwordHasher);
 
-        // 5. Presentation layer: REST API + SPA frontend on port 7000.
         WebServer webServer = new WebServer(
                 authService, userService, catalogService, cartService, orderService, courierService,
                 userRepository, clientRepository, restaurantRepository,
@@ -123,7 +93,6 @@ public class Main {
         System.out.println("  couriers: Petr Kuryerov (Центральный), Oleg Dostavshchikov (Пригородный), Anna Kurierova (Окраинный)");
         System.out.println("  admin   : admin");
 
-        // Graceful shutdown: stop the web server, close the database connection.
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             System.out.println("Shutting down...");
             webServer.stop();
@@ -131,10 +100,6 @@ public class Main {
         }));
     }
 
-    /**
-     * Seeds districts (with the neighbor graph), restaurants, products and demo users.
-     * Idempotent: if any user already exists we assume the whole seed was applied.
-     */
     private static void seedIfEmpty(UserRepository users, ClientRepository clients,
                                     CourierRepository couriers,
                                     SqliteDistrictRepository districts,
@@ -146,21 +111,17 @@ public class Main {
             return;
         }
 
-        // --- Districts + adjacency graph (chain: Центральный—Пригородный—Окраинный).
-        // A courier can deliver from a restaurant in his own district or a neighboring one.
         District central = new District("Центральный");
         District suburb = new District("Пригородный");
         District outskirts = new District("Окраинный");
         districts.save(central);
         districts.save(suburb);
         districts.save(outskirts);
-        // Symmetric edges are stored explicitly in both directions.
         districts.addNeighbor(central.getId(), suburb.getId());
         districts.addNeighbor(suburb.getId(), central.getId());
         districts.addNeighbor(suburb.getId(), outskirts.getId());
         districts.addNeighbor(outskirts.getId(), suburb.getId());
 
-        // --- Restaurants: one per district, so every courier has "home" deliveries.
         Restaurant pizza = new Restaurant("Пицца «Маргарита»", "ул. Тверская, д. 10", central.getId());
         Restaurant burgers = new Restaurant("Бургерная «Гавань»", "Ленинский пр-т, д. 42", suburb.getId());
         Restaurant sushi = new Restaurant("Суши-бар «Волна»", "ул. Полевая, д. 7", outskirts.getId());
@@ -168,7 +129,6 @@ public class Main {
         restaurants.save(burgers);
         restaurants.save(sushi);
 
-        // --- Products: name + description + price + placeholder image + availability.
         products.save(new Product("Пицца Маргарита 30 см", "Томатный соус, моцарелла, свежий базилик",
                 450.0, "https://placehold.co/300x200?text=Pizza+Margherita", true, pizza.getId()));
         products.save(new Product("Пицца Пепперони 30 см", "Острая пепперони, моцарелла, томатный соус",
@@ -188,10 +148,6 @@ public class Main {
         products.save(new Product("Ролл «Калифорния»", "Краб, авокадо, огурец, икра тобико",
                 450.0, "https://placehold.co/300x200?text=California+Roll", true, sushi.getId()));
 
-        // --- Users: 1 admin, 3 clients (each with a profile), 3 couriers (one per district).
-        // Passwords are demo-only; only salted SHA-256 hashes are stored.
-        // A fresh random salt is generated for EVERY user — identical passwords
-        // must not produce identical digests in the database.
         PasswordHasher.HashedPassword adminPw = hasher.hash("admin123");
         User admin = new User("admin", adminPw.hashHex(), adminPw.saltHex(), Role.ADMIN);
         users.save(admin);
@@ -208,7 +164,6 @@ public class Main {
                 "8 products, 1 admin, 3 clients, 3 couriers.");
     }
 
-    /** Creates a client user plus its 1:1 profile row. */
     private static void seedClient(UserRepository users, ClientRepository clients,
                                    PasswordHasher hasher,
                                    String username, String phone, String address) {
@@ -218,7 +173,6 @@ public class Main {
         clients.save(new Client(user.getId(), phone, address));
     }
 
-    /** Creates a courier user plus its 1:1 profile row (district chosen, shift open). */
     private static void seedCourier(UserRepository users, CourierRepository couriers,
                                     PasswordHasher hasher,
                                     String username, long districtId) {
@@ -226,8 +180,8 @@ public class Main {
         User user = new User(username, pw.hashHex(), pw.saltHex(), Role.COURIER);
         users.save(user);
         Courier courier = new Courier(user.getId());
-        courier.changeDistrict(districtId); // legal: not on shift yet
-        courier.startShift();               // seeded "on duty" so the demo works out of the box
+        courier.changeDistrict(districtId);
+        courier.startShift();
         couriers.save(courier);
     }
 }

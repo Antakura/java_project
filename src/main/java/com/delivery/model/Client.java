@@ -1,18 +1,6 @@
 package com.delivery.model;
 
-/**
- * Client profile: contact phone and default delivery address.
- *
- * <p>Lives in its own {@code clients} table linked to {@code users} by
- * {@code id_user} (1:1). This is the 3NF-friendly replacement for the old
- * "address column on a mixed user table".</p>
- *
- * <p>Mutability policy: phone and address are the only mutable facts of a client
- * (the "Страница пользователя" lets a client change them). Changes go through
- * validating methods, never through public fields.</p>
- */
 public class Client extends AbstractEntity {
-    /** FK -> users.id: which login this profile belongs to. */
     private final long idUser;
     private String phone;
     private String defaultAddress;
@@ -26,12 +14,10 @@ public class Client extends AbstractEntity {
         this.defaultAddress = normalizeAddress(defaultAddress);
     }
 
-    /** Business rule: a client must always have a reachable phone number. */
     public void updatePhone(String phone) {
         this.phone = normalizePhone(phone);
     }
 
-    /** Business rule: the default address is used to prefill checkout. */
     public void updateDefaultAddress(String address) {
         this.defaultAddress = normalizeAddress(address);
     }

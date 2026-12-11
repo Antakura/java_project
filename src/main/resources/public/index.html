@@ -15,7 +15,6 @@
       --border: #e6e9ef;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    /* Generic visibility toggle (login screen vs. app shell). */
     .hidden { display: none !important; }
     body {
       font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -99,14 +98,10 @@
     button.btn.secondary:hover { background: #e2e7ef; }
     button.btn.danger { background: #ffe3e0; color: #c0392b; }
     button.btn.danger:hover { background: #ffd3ce; }
-    /* Solid red for the only destructive order action — cancel. */
     button.btn.cancel { background: #dc2626; color: #fff; }
     button.btn.cancel:hover { background: #b91c1c; }
     button.btn:disabled { opacity: .5; cursor: default; }
 
-    /* Quantity stepper (− N +) — shared by the menu and the cart.
-       While the cart holds 0 units of a product the same slot shows the
-       regular "В корзину" button instead. */
     .qty-control { display: inline-flex; justify-content: center; }
     .qty-control.stepper {
       align-items: center;
@@ -140,7 +135,6 @@
     .checkout-form label { font-size: 13px; color: var(--muted); }
     .checkout-form input[type="text"] { flex: 1; min-width: 220px; }
 
-    /* Login screen */
     #loginScreen {
       max-width: 360px;
       margin: 80px auto;
@@ -170,7 +164,6 @@
       padding-top: 10px;
     }
 
-    /* Authenticated header */
     .client-box.hidden { display: none; }
     #sessionInfo { font-weight: 600; color: var(--text); }
 
@@ -225,7 +218,6 @@
   </style>
 </head>
 <body>
-  <!-- Login screen: shown when there is no valid session token -->
   <div id="loginScreen" style="display:none">
     <div class="card">
       <h2>🍔 Вход в NyamNyam</h2>
@@ -236,7 +228,6 @@
         <input type="password" id="loginPassword" autocomplete="current-password" required>
         <button type="submit" class="btn" id="loginBtn">Войти</button>
       </form>
-      <!-- Demo credentials so the reviewer can try all roles right away -->
       <div class="demo-hint">
         Демо-доступы:<br>
         👑 Администратор — <b>admin / admin123</b><br>
@@ -271,7 +262,6 @@
   <script>
     "use strict";
 
-    // ---------- Константы и состояние ----------
     const STATUS_LABELS = {
       CREATED: "Создан",
       COOKING: "Готовится",
@@ -281,32 +271,23 @@
       CANCELLED: "Отменён"
     };
 
-    // ---------- Сессия ----------
-    // The session token lives in localStorage and is sent as X-Auth-Token.
-    // The server treats it as the ONLY source of identity — no userId on the client side.
     const TOKEN_KEY = "nyamnyam_token";
 
-    // Server error messages are English; show the user familiar wording where we know it.
     const ERROR_MESSAGES_RU = {
       "Invalid username or password": "Неверное имя пользователя или пароль"
     };
 
     let state = {
-      session: null,           // { username, role } from GET /api/auth/me
+      session: null,
       products: [],
       restaurants: [],
-      cartQuantities: {}       // productId -> quantity; the single source of truth for the steppers
+      cartQuantities: {}
     };
 
-    // ---------- Утилиты ----------
     const $ = (sel) => document.querySelector(sel);
 
-    // Ordering (cart + checkout) is a client-only feature; admins and couriers
-    // never see cart controls. The server refuses their cart calls with 403 too —
-    // this only keeps the UI honest about what is possible.
     const sessionIsClient = () => !!state.session && state.session.role === "client";
 
-    // Shared fetch wrapper: attaches the auth token and reacts to expired sessions.
     async function api(path, options) {
       const token = localStorage.getItem(TOKEN_KEY);
       const headers = { "Content-Type": "application/json" };
@@ -317,24 +298,18 @@
         ...options
       });
 
-      // Expired/unknown session — drop the stale token and show the login screen.
-      // The exception: a failed login attempt also answers 401, but that means
-      // "wrong credentials", not an expired session — fall through to the generic
-      // error handling below so the real reason reaches the user.
       if (res.status === 401 && path !== "/api/auth/login") {
         logoutLocal();
         throw new Error("Сессия истекла, войдите заново");
       }
       if (!res.ok) {
-        // Read the body once: res.json() consumes the stream, so a follow-up
-        // res.text() would throw "body stream already read".
         const text = await res.text();
         let message = text || res.statusText;
         try {
           const body = JSON.parse(text);
           message = body.error || JSON.stringify(body);
           message = ERROR_MESSAGES_RU[message] || message;
-        } catch (e) { /* non-JSON error body — keep the raw text */ }
+        } catch (e) {  }
         throw new Error(message);
       }
       if (res.status === 204) return null;
@@ -354,19 +329,12 @@
     const fmtPrice = (v) => v.toFixed(2).replace(".", ",") + " ₽";
     const round2 = (v) => Math.round(v * 100) / 100;
 
-    // ---------- Контроль количества (меню + корзина) ----------
-    // One shared control for both places: "В корзину" while the cart holds zero
-    // units of the product, the − N + stepper otherwise. Minus on the last unit
-    // removes the line on the server (CartService.decrementItem) and the control
-    // switches back to the "В корзину" button — the quantity can never go below
-    // one or turn negative.
     const cartQty = (productId) => state.cartQuantities[productId] || 0;
 
     function totalCartQty() {
       return Object.values(state.cartQuantities).reduce((s, q) => s + q, 0);
     }
 
-    /** Sync the local quantity map + badge from a grouped GET /api/cart response. */
     function rememberQuantities(cart) {
       state.cartQuantities = {};
       for (const lines of Object.values(cart)) {
@@ -375,21 +343,13 @@
       setBadge(totalCartQty());
     }
 
-    /** Re-fetch the cart to refresh quantities (e.g. after checkout or logout edge cases). */
     async function refreshCartQuantities() {
-      // Non-clients have no cart at all (the server answers 403) — skip the call.
       if (!sessionIsClient()) { state.cartQuantities = {}; setBadge(0); return; }
       try {
         rememberQuantities(await api("/api/cart"));
-      } catch (e) { /* не критично */ }
+      } catch (e) {  }
     }
 
-    /**
-     * Builds the "В корзину" button / − N + stepper for one product.
-     * @param {{id: number, name: string}} product
-     * @param {Function} [onQtyChanged] called after every successful +/- (the cart
-     *        uses it to refresh the line total and the card subtotal in place).
-     */
     function buildQtyControl(product, onQtyChanged) {
       const wrap = document.createElement("div");
       wrap.className = "qty-control";
@@ -417,7 +377,6 @@
           wrap.classList.add("stepper");
           wrap.append(minus, num, plus);
         } else {
-          // Quantity is zero (or was never added) — the slot returns the button.
           wrap.classList.remove("stepper");
           const btn = document.createElement("button");
           btn.className = "btn";
@@ -429,17 +388,14 @@
 
       async function adjustQty(delta) {
         try {
-          // Cart owner is taken from the session on the server — no userId in the URL.
           if (delta > 0) {
             await api("/api/cart/add", { method: "POST", body: JSON.stringify({ productId: product.id }) });
             const wasEmpty = cartQty(product.id) === 0;
             state.cartQuantities[product.id] = cartQty(product.id) + 1;
-            // The chatty toast only on the first unit — repeated +/− would spam it.
             if (wasEmpty) toast(`«${product.name}» добавлено в корзину`);
           } else {
             await api("/api/cart/decrease", { method: "POST", body: JSON.stringify({ productId: product.id }) });
             const q = cartQty(product.id) - 1;
-            // The server deleted the last unit — mirror that locally, never below zero.
             if (q <= 0) delete state.cartQuantities[product.id];
             else state.cartQuantities[product.id] = q;
           }
@@ -453,9 +409,6 @@
       return wrap;
     }
 
-
-
-    // ---------- Меню ----------
     async function loadMenu() {
       const [products, restaurants] = await Promise.all([api("/api/products"), api("/api/restaurants")]);
       state.products = products;
@@ -498,9 +451,6 @@
 
           tr.append(nameTd, priceTd);
 
-          // Only clients can build an order — no quantity controls for anyone else.
-          // The control renders itself from state: "В корзину" when the cart has
-          // zero units of this product, the − N + stepper otherwise.
           if (sessionIsClient()) {
             const btnTd = document.createElement("td");
             btnTd.style.width = "140px";
@@ -515,7 +465,6 @@
       }
     }
 
-    // ---------- Корзина ----------
     async function renderCart() {
       const panel = $("#panel-cart");
       panel.innerHTML = "";
@@ -533,12 +482,11 @@
         return;
       }
 
-      // Prefill the delivery address from the session owner's profile.
       let defaultAddress = "";
       try {
         const profile = await api("/api/clients/me");
         defaultAddress = profile.defaultAddress || "";
-      } catch (e) { /* not a client — leave the field empty */ }
+      } catch (e) {  }
 
       for (const rid of restaurantIds) {
         const items = cart[rid];
@@ -551,8 +499,6 @@
         title.textContent = restaurant ? restaurant.name : rid;
         card.appendChild(title);
 
-        // The card total is recomputed from the live quantities — the stepper may
-        // have changed them since the server rendered this cart.
         const sub = document.createElement("div");
         sub.className = "subtotal";
         const refreshSubtotal = () => {
@@ -581,9 +527,6 @@
             } catch (e) { toast(e.message, true); }
           };
 
-          // Reflect the current quantity: stepper while the line is in the cart,
-          // "В корзину" button once minus removed the last unit (the price and
-          // the remove button hide until the product is added back).
           const refreshRow = () => {
             const q = cartQty(line.productId);
             price.textContent = q > 0 ? fmtPrice(round2(line.price * q)) : "—";
@@ -599,7 +542,6 @@
         refreshSubtotal();
         card.appendChild(sub);
 
-        // Checkout: one restaurant's part of the cart becomes one order.
         const form = document.createElement("form");
         form.className = "checkout-form";
 
@@ -620,7 +562,6 @@
         form.onsubmit = async (ev) => {
           ev.preventDefault();
           try {
-            // Buyer is derived from the session — the client cannot order for someone else.
             await api("/api/orders", {
               method: "POST",
               body: JSON.stringify({
@@ -629,8 +570,6 @@
               })
             });
             toast("Заказ оформлен!");
-            // The server dropped this restaurant's lines — resync and redraw the
-            // hidden menu too, so its steppers do not show a sold-out cart.
             await refreshCartQuantities();
             renderMenu();
             switchTab("orders");
@@ -650,7 +589,7 @@
           toast("Корзина очищена");
           state.cartQuantities = {};
           setBadge(0);
-          renderMenu(); // steppers in the menu go back to "В корзину" buttons
+          renderMenu();
           renderCart();
         } catch (e) { toast(e.message, true); }
       };
@@ -663,15 +602,11 @@
       badge.classList.toggle("hidden", count === 0);
     }
 
-    // ---------- Заказы ----------
     async function renderOrders() {
       const panel = $("#panel-orders");
       panel.innerHTML = "";
       let orders;
       try {
-        // The API serializes roles as DB values — lowercase (see Role.getDbValue).
-        // Clients only see their own history (server enforces it too);
-        // admins and couriers work with the full order board.
         if (sessionIsClient()) {
           orders = await api(`/api/orders/user/${state.session.userId}`);
         } else {
@@ -716,24 +651,16 @@
         }
         card.appendChild(itemsEl);
 
-        // The buttons come straight from the server's availableActions list — the
-        // same OrderActionPolicy matrix that validates every status update. A role
-        // with no rights on this order (e.g. a client viewing COOKING) simply gets
-        // nothing rendered: no dropdown of impossible transitions, no "restricted"
-        // noise. Terminal statuses arrive with an empty list and need no controls.
         const allowedActions = o.availableActions || [];
         if (allowedActions.length) {
           const actions = document.createElement("div");
           actions.className = "order-actions";
           for (const action of allowedActions) {
             const btn = document.createElement("button");
-            // CANCEL_ORDER is the only destructive action — it gets the red style.
             btn.className = action.action === "CANCEL_ORDER" ? "btn cancel" : "btn secondary";
             btn.textContent = action.labelRu || action.action;
             btn.onclick = async () => {
               try {
-                // Only the target status travels back; the server re-checks role,
-                // ownership and lifecycle, so a crafted fetch() cannot slip past.
                 await api(`/api/orders/${o.id}/status`, {
                   method: "POST",
                   body: JSON.stringify({ status: action.targetStatus })
@@ -751,7 +678,6 @@
       }
     }
 
-    // ---------- Переключение вкладок ----------
     function switchTab(name) {
       document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === name));
       for (const [id, el] of [["menu", $("#panel-menu")], ["cart", $("#panel-cart")], ["orders", $("#panel-orders")]]) {
@@ -761,8 +687,6 @@
       if (name === "orders") renderOrders();
     }
 
-    // ---------- Авторизация ----------
-    // Keys are lowercase DB values, matching what /api/auth/login and /me return.
     const ROLE_LABELS = { admin: "Администратор", client: "Клиент", courier: "Курьер" };
 
     function showLoginScreen() {
@@ -770,8 +694,6 @@
       $("#loginScreen").style.display = "block";
       $("#appHeader").classList.add("hidden");
       $("#appTabs").classList.add("hidden");
-      // Hide the app content and wipe stale panels — otherwise rendered orders
-      // stay visible underneath the login form after logout.
       $("#appMain").classList.add("hidden");
       for (const el of [$("#panel-menu"), $("#panel-cart"), $("#panel-orders")]) {
         el.innerHTML = "";
@@ -783,22 +705,18 @@
 
     async function showApp(session) {
       state.session = session;
-      // The cart tab belongs to clients only — hide it for admins and couriers.
       document.querySelector('[data-tab="cart"]').classList.toggle("hidden", !sessionIsClient());
       $("#loginScreen").style.display = "none";
       $("#appHeader").classList.remove("hidden");
       $("#appTabs").classList.remove("hidden");
       $("#appMain").classList.remove("hidden");
-      // Panels were wiped on logout — always start from the menu tab.
       switchTab("menu");
       const roleLabel = ROLE_LABELS[session.role] || session.role;
       $("#sessionInfo").textContent = `${session.username} · ${roleLabel}`;
-      // Quantities first: the menu steppers must show what is already in the cart.
       await refreshCartQuantities();
       await loadMenu();
     }
 
-    // Local-only logout: drop the token and switch back to the login screen.
     function logoutLocal() {
       localStorage.removeItem(TOKEN_KEY);
       showLoginScreen();
@@ -827,25 +745,23 @@
     }
 
     async function handleLogout() {
-      try { await api("/api/auth/logout", { method: "POST" }); } catch (e) { /* серверная сессия могла уже истечь */ }
+      try { await api("/api/auth/logout", { method: "POST" }); } catch (e) {  }
       logoutLocal();
       toast("Вы вышли из системы");
     }
 
-    // ---------- Инициализация ----------
     document.querySelectorAll(".tab").forEach(t => t.onclick = () => switchTab(t.dataset.tab));
     $("#loginForm").onsubmit = handleLogin;
     $("#logoutBtn").onclick = handleLogout;
 
     (async function init() {
-      // Resume the session if a token was stored earlier; otherwise show login.
       const token = localStorage.getItem(TOKEN_KEY);
       if (!token) { showLoginScreen(); return; }
       try {
-        const me = await api("/api/auth/me"); // UserDto: { id, username, role }
+        const me = await api("/api/auth/me");
         await showApp({ userId: me.id, username: me.username, role: me.role });
       } catch (e) {
-        logoutLocal(); // токен невалиден или истёк
+        logoutLocal();
       }
     })();
   </script>

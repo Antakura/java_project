@@ -8,9 +8,6 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 
-/**
- * SQLite implementation of {@link RestaurantRepository}.
- */
 public class SqliteRestaurantRepository extends AbstractSqliteRepository<Restaurant> implements RestaurantRepository {
 
     public SqliteRestaurantRepository(Connection connection) {

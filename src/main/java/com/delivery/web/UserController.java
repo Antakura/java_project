@@ -10,14 +10,6 @@ import io.javalin.http.Context;
 
 import static com.delivery.web.Contexts.currentUserId;
 
-/**
- * Client profile endpoints. The profile owner is always the authenticated user,
- * so paths use a fixed "/me" segment instead of {userId} — there is nothing to
- * spoof and no cross-user access check needed here at all.
- *
- * <p>Controllers are thin by design (Layered Architecture): they translate HTTP
- * to service calls and domain objects to DTOs — no business rules here.</p>
- */
 public class UserController {
 
     private final UserService userService;
@@ -28,7 +20,6 @@ public class UserController {
         this.clientRepository = clientRepository;
     }
 
-    /** GET /api/clients/me — the session user's client profile. */
     public void getClientProfile(Context ctx) {
         long userId = currentUserId(ctx);
         User user = userService.getUserById(userId);
@@ -38,7 +29,6 @@ public class UserController {
         ctx.json(toProfileDto(user, client));
     }
 
-    /** PUT /api/clients/me/profile — rename / phone / address. */
     public void updateProfile(Context ctx) {
         long userId = currentUserId(ctx);
         UpdateClientProfileRequest request = ctx.bodyAsClass(UpdateClientProfileRequest.class);

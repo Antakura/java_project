@@ -10,9 +10,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Optional;
 
-/**
- * SQLite implementation of {@link UserRepository}.
- */
 public class SqliteUserRepository extends AbstractSqliteRepository<User> implements UserRepository {
 
     public SqliteUserRepository(Connection connection) {

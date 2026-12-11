@@ -9,9 +9,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Optional;
 
-/**
- * SQLite implementation of {@link ClientRepository}.
- */
 public class SqliteClientRepository extends AbstractSqliteRepository<Client> implements ClientRepository {
 
     public SqliteClientRepository(Connection connection) {
