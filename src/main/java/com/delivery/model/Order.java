@@ -19,13 +19,13 @@ public class Order extends AbstractEntity {
     private final List<OrderObserver> observers = new ArrayList<>();
 
     private Order(long id, long clientId, long restaurantId, Long courierId,
-                  OrderStatus status, double totalPrice, String deliveryAddress,
+                  OrderState state, double totalPrice, String deliveryAddress,
                   Instant createdAt, List<OrderItem> items) {
         this.id = id;
         this.clientId = clientId;
         this.restaurantId = restaurantId;
         this.courierId = courierId;
-        this.state = OrderState.of(status);
+        this.state = state;
         this.totalPrice = totalPrice;
         this.deliveryAddress = deliveryAddress;
         this.createdAt = createdAt;
@@ -46,19 +46,19 @@ public class Order extends AbstractEntity {
         if (items.isEmpty()) {
             throw new IllegalArgumentException("An order must contain at least one item");
         }
-        return new Order(0, clientId, restaurantId, null, OrderStatus.CREATED,
+        return new Order(0, clientId, restaurantId, null, new Created(),
                 totalPrice, deliveryAddress.trim(), Instant.now(), items);
     }
 
     public static Order rehydrate(long id, long clientId, long restaurantId, Long courierId,
-                                  OrderStatus status, double totalPrice, String deliveryAddress,
+                                  String statusName, double totalPrice, String deliveryAddress,
                                   Instant createdAt, List<OrderItem> items) {
-        return new Order(id, clientId, restaurantId, courierId, status,
+        return new Order(id, clientId, restaurantId, courierId, OrderState.fromName(statusName),
                 totalPrice, deliveryAddress, createdAt, items);
     }
 
     public void addItem(OrderItem item) {
-        if (getStatus() != OrderStatus.CREATED) {
+        if (!getStatus().allowsItemEditing()) {
             throw new IllegalStateException(
                     "Cannot add items to an order that is already " + getStatus());
         }
@@ -94,7 +94,7 @@ public class Order extends AbstractEntity {
         if (courierId <= 0) {
             throw new IllegalArgumentException("Invalid courier id: " + courierId);
         }
-        if (getStatus() == OrderStatus.COMPLETED || getStatus() == OrderStatus.CANCELLED) {
+        if (getStatus().isFinal()) {
             throw new IllegalStateException("Cannot assign a courier to a finished order");
         }
         if (this.courierId != null && this.courierId != courierId) {
@@ -128,8 +128,8 @@ public class Order extends AbstractEntity {
         return courierId;
     }
 
-    public OrderStatus getStatus() {
-        return state.getStatus();
+    public OrderState getStatus() {
+        return state;
     }
 
     public double getTotalPrice() {

@@ -1,7 +1,6 @@
 package com.delivery.service;
 
 import com.delivery.model.OrderAction;
-import com.delivery.model.OrderStatus;
 import com.delivery.model.Role;
 
 import java.util.EnumMap;
@@ -10,38 +9,34 @@ import java.util.Map;
 
 public final class OrderActionPolicy {
 
-    private static final Map<Role, Map<OrderStatus, List<OrderAction>>> MATRIX = buildMatrix();
+    private static final Map<Role, Map<String, List<OrderAction>>> MATRIX = buildMatrix();
 
     private OrderActionPolicy() {
     }
 
-    public static List<OrderAction> allowedActions(Role role, OrderStatus status) {
-        return MATRIX.getOrDefault(role, Map.of()).getOrDefault(status, List.of());
+    public static List<OrderAction> allowedActions(Role role, String statusName) {
+        return MATRIX.getOrDefault(role, Map.of()).getOrDefault(statusName, List.of());
     }
 
-    public static boolean isPermitted(Role role, OrderStatus status, OrderStatus target) {
-        return allowedActions(role, status).stream()
-                .anyMatch(action -> action.getTargetStatus() == target);
+    public static boolean isPermitted(Role role, String statusName, String targetName) {
+        return allowedActions(role, statusName).stream()
+                .anyMatch(action -> action.getTargetStatusName().equals(targetName));
     }
 
-    private static Map<Role, Map<OrderStatus, List<OrderAction>>> buildMatrix() {
-        Map<Role, Map<OrderStatus, List<OrderAction>>> matrix = new EnumMap<>(Role.class);
+    private static Map<Role, Map<String, List<OrderAction>>> buildMatrix() {
+        Map<Role, Map<String, List<OrderAction>>> matrix = new EnumMap<>(Role.class);
 
-        matrix.put(Role.CLIENT, new EnumMap<>(Map.of(
-                OrderStatus.CREATED, List.of(OrderAction.CANCEL_ORDER))));
+        matrix.put(Role.CLIENT, Map.of(
+                "CREATED", List.of(OrderAction.CANCEL_ORDER)));
 
-        Map<OrderStatus, List<OrderAction>> admin = new EnumMap<>(OrderStatus.class);
-        admin.put(OrderStatus.CREATED, List.of(
-                OrderAction.START_COOKING, OrderAction.CANCEL_ORDER));
-        admin.put(OrderStatus.COOKING, List.of(
-                OrderAction.MARK_READY_FOR_DELIVERY, OrderAction.CANCEL_ORDER));
-        admin.put(OrderStatus.READY_FOR_DELIVERY, List.of(OrderAction.CANCEL_ORDER));
-        matrix.put(Role.ADMIN, admin);
+        matrix.put(Role.ADMIN, Map.of(
+                "CREATED", List.of(OrderAction.START_COOKING, OrderAction.CANCEL_ORDER),
+                "COOKING", List.of(OrderAction.MARK_READY_FOR_DELIVERY, OrderAction.CANCEL_ORDER),
+                "READY_FOR_DELIVERY", List.of(OrderAction.CANCEL_ORDER)));
 
-        Map<OrderStatus, List<OrderAction>> courier = new EnumMap<>(OrderStatus.class);
-        courier.put(OrderStatus.READY_FOR_DELIVERY, List.of(OrderAction.START_DELIVERY));
-        courier.put(OrderStatus.DELIVERING, List.of(OrderAction.COMPLETE_DELIVERY));
-        matrix.put(Role.COURIER, courier);
+        matrix.put(Role.COURIER, Map.of(
+                "READY_FOR_DELIVERY", List.of(OrderAction.START_DELIVERY),
+                "DELIVERING", List.of(OrderAction.COMPLETE_DELIVERY)));
 
         return Map.copyOf(matrix);
     }

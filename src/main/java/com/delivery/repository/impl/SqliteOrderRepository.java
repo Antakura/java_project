@@ -2,7 +2,6 @@ package com.delivery.repository.impl;
 
 import com.delivery.model.Order;
 import com.delivery.model.OrderItem;
-import com.delivery.model.OrderStatus;
 import com.delivery.repository.OrderRepository;
 
 import java.sql.Connection;
@@ -38,7 +37,7 @@ public class SqliteOrderRepository extends AbstractSqliteRepository<Order> imple
         } else {
             ps.setLong(offset + 2, order.getCourierId());
         }
-        ps.setString(offset + 3, order.getStatus().name());
+        ps.setString(offset + 3, order.getStatus().getName());
         ps.setDouble(offset + 4, order.getTotalPrice());
         ps.setString(offset + 5, order.getDeliveryAddress());
         ps.setString(offset + 6, order.getCreatedAt().toString());
@@ -117,7 +116,7 @@ public class SqliteOrderRepository extends AbstractSqliteRepository<Order> imple
                 rs.getLong("id_client"),
                 rs.getLong("id_restaurant"),
                 nullableLong(rs, "id_courier"),
-                OrderStatus.valueOf(rs.getString("status")),
+                rs.getString("status"),
                 rs.getDouble("total_price"),
                 rs.getString("delivery_address"),
                 Instant.parse(rs.getString("created_at")),

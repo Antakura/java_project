@@ -1,34 +1,51 @@
 package com.delivery.model;
 
+import java.util.Map;
+import java.util.function.Supplier;
+
 public abstract class OrderState {
 
-    public static final OrderState CREATED = new Created();
+    private static final Map<String, Supplier<OrderState>> REGISTRY = Map.of(
+            "CREATED", Created::new,
+            "COOKING", Cooking::new,
+            "READY_FOR_DELIVERY", ReadyForDelivery::new,
+            "DELIVERING", Delivering::new,
+            "COMPLETED", Completed::new,
+            "CANCELLED", Cancelled::new);
 
-    public static final OrderState COOKING = new Cooking();
+    private final String name;
+    private final String labelRu;
 
-    public static final OrderState READY_FOR_DELIVERY = new ReadyForDelivery();
-
-    public static final OrderState DELIVERING = new Delivering();
-
-    public static final OrderState COMPLETED = new Completed();
-
-    public static final OrderState CANCELLED = new Cancelled();
-
-    public static OrderState of(OrderStatus status) {
-        return switch (status) {
-            case CREATED -> CREATED;
-            case COOKING -> COOKING;
-            case READY_FOR_DELIVERY -> READY_FOR_DELIVERY;
-            case DELIVERING -> DELIVERING;
-            case COMPLETED -> COMPLETED;
-            case CANCELLED -> CANCELLED;
-        };
+    protected OrderState(String name, String labelRu) {
+        this.name = name;
+        this.labelRu = labelRu;
     }
 
-    public abstract OrderStatus getStatus();
+    public static OrderState fromName(String name) {
+        if (name == null) {
+            throw new IllegalArgumentException("Order status name must not be null");
+        }
+        Supplier<OrderState> factory = REGISTRY.get(name);
+        if (factory == null) {
+            throw new IllegalArgumentException("Unknown order status: " + name);
+        }
+        return factory.get();
+    }
 
-    public String labelRu() {
-        return getStatus().labelRu();
+    public String getName() {
+        return name;
+    }
+
+    public String getLabelRu() {
+        return labelRu;
+    }
+
+    public boolean allowsItemEditing() {
+        return false;
+    }
+
+    public boolean isFinal() {
+        return false;
     }
 
     public void startCooking(Order order) {
@@ -51,90 +68,17 @@ public abstract class OrderState {
         denied("cancel");
     }
 
-    public static final class Created extends OrderState {
-        @Override
-        public OrderStatus getStatus() {
-            return OrderStatus.CREATED;
-        }
-
-        @Override
-        public void startCooking(Order order) {
-            transition(order, COOKING);
-        }
-
-        @Override
-        public void cancel(Order order) {
-            transition(order, CANCELLED);
-        }
-    }
-
-    public static final class Cooking extends OrderState {
-        @Override
-        public OrderStatus getStatus() {
-            return OrderStatus.COOKING;
-        }
-
-        @Override
-        public void markReadyForDelivery(Order order) {
-            transition(order, READY_FOR_DELIVERY);
-        }
-
-        @Override
-        public void cancel(Order order) {
-            transition(order, CANCELLED);
-        }
-    }
-
-    public static final class ReadyForDelivery extends OrderState {
-        @Override
-        public OrderStatus getStatus() {
-            return OrderStatus.READY_FOR_DELIVERY;
-        }
-
-        @Override
-        public void startDelivery(Order order, long courierId) {
-            order.assignCourier(courierId);
-            transition(order, DELIVERING);
-        }
-
-        @Override
-        public void cancel(Order order) {
-            transition(order, CANCELLED);
-        }
-    }
-
-    public static final class Delivering extends OrderState {
-        @Override
-        public OrderStatus getStatus() {
-            return OrderStatus.DELIVERING;
-        }
-
-        @Override
-        public void completeDelivery(Order order) {
-            transition(order, COMPLETED);
-        }
-    }
-
-    public static final class Completed extends OrderState {
-        @Override
-        public OrderStatus getStatus() {
-            return OrderStatus.COMPLETED;
-        }
-    }
-
-    public static final class Cancelled extends OrderState {
-        @Override
-        public OrderStatus getStatus() {
-            return OrderStatus.CANCELLED;
-        }
-    }
-
-    private static void transition(Order order, OrderState next) {
+    protected void transition(Order order, OrderState next) {
         order.setState(next);
     }
 
     private void denied(String action) {
         throw new IllegalStateException(
-                "Cannot %s an order in state %s".formatted(action, getStatus()));
+                "Cannot %s: order is in state %s".formatted(action, name));
+    }
+
+    @Override
+    public String toString() {
+        return name;
     }
 }

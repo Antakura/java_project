@@ -31,9 +31,13 @@ src/main/java/com/delivery/
 │   ├── AbstractEntity.java    # База сущностей: жизненный цикл primary key
 │   ├── Order.java             # Контекст паттерна State: хранит состояние заказа,
 │   │                          # делегирует ему действия, уведомляет наблюдателей
-│   ├── OrderState.java        # Паттерн State: классы состояний жизненного цикла
+│   ├── OrderState.java        # Паттерн State: абстрактная база состояний — имя
+│   │                          # (ключ в колонке БД) и русская метка (строковое представление)
+│   ├── Created.java, Cooking.java, ReadyForDelivery.java, Delivering.java,
+│   │   Completed.java, Cancelled.java
+│   │                          # Каждое состояние заказа — отдельный класс,
+│   │                          # наследующий OrderState, со своими name и labelRu
 │   ├── OrderAction.java       # Семантические действия как иерархия классов
-│   ├── OrderStatus.java       # Статусы как ключ идентификации (имя в колонке БД)
 │   └── User, Client, Courier, Restaurant, Product, District, OrderItem, CartLine, Role
 ├── repository/                # Интерфейсы репозиториев: Repository<T> + по
 │   │                          # одному на сущность (ISP)
@@ -68,10 +72,14 @@ src/main/resources/public/
   на текущий объект `OrderState` и делегирует ему все бизнес-действия
   (`startCooking()`, `cancel()` и другие). Каждое состояние — отдельный класс
   (`Created`, `Cooking`, `ReadyForDelivery`, `Delivering`, `Completed`,
-  `Cancelled`); в базовом классе действия запрещены по умолчанию, конкретное
-  состояние разрешает только свои переходы, нелегальное действие бросает
-  `IllegalStateException`. Таблица переходов распределена по классам состояний
-  вместо if-ов или enum-таблицы.
+  `Cancelled`), наследующий `OrderState` и несущий свои `name` (идентификатор,
+  он же значение колонки `status` в БД) и `labelRu` (строковое представление
+  для фронтенда); отдельный enum для статусов не дублирует состояния. В базовом
+  классе действия запрещены по умолчанию, конкретное состояние разрешает только
+  свои переходы, нелегальное действие бросает `IllegalStateException`.
+  Переходы создаются как `new Cooking()` — без синглтонов и switch-диспетчера;
+  восстановление состояния из строки БД — через `OrderState.fromName(String)`
+  (реестр конструкторов).
 - **Observer (Наблюдатель)** — `Order` является Subject: список
   `OrderObserver` и `notifyObservers()` при каждой смене состояния.
   Реализации: `ConsoleOrderObserver`, `ClientNotifier`, `CourierNotifier`.
@@ -89,9 +97,9 @@ src/main/resources/public/
   реализуют абстрактные хуки `table()`, `insertColumns()`, `bindFields(...)`;
   `AbstractOrderNotifier` фиксирует формат сообщения (`final onStatusChanged`)
   и отдаёт наследникам хук `verb()`.
-- **Singleton (Одиночка)** — состояния заказа и действия — stateless-синглтоны:
-  экземпляры `OrderState` создаются один раз и разделяются всеми заказами, все
-  данные живут в Контексте.
+- **Отсутствует разделяемое мутабельное состояние** — состояния неизменяемы и
+  создаются заново при каждом переходе (`new Cooking()`), все данные живут в
+  Контексте (`Order`); действия `OrderAction` — одноразовые константы-данные.
 
 ## ООП-принципы и механики
 

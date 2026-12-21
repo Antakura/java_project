@@ -5,7 +5,7 @@ import com.delivery.model.Client;
 import com.delivery.model.Courier;
 import com.delivery.model.Order;
 import com.delivery.model.OrderItem;
-import com.delivery.model.OrderStatus;
+import com.delivery.model.OrderState;
 import com.delivery.model.Product;
 import com.delivery.model.Restaurant;
 import com.delivery.model.Role;
@@ -97,36 +97,38 @@ public class OrderService {
         return order;
     }
 
-    public Order updateStatus(long orderId, OrderStatus newStatus, long actorUserId) {
+    public Order updateStatus(long orderId, String targetStatusName, long actorUserId) {
         Order order = orderRepository.findById(orderId)
                 .orElseThrow(() -> new IllegalArgumentException("Order not found: " + orderId));
         for (OrderObserver observer : observers) {
             order.addObserver(observer);
         }
         User actor = ServiceGuards.requireUser(userRepository, actorUserId);
+        OrderState target = OrderState.fromName(targetStatusName);
 
-        if (!OrderActionPolicy.isPermitted(actor.getRole(), order.getStatus(), newStatus)) {
+        if (!OrderActionPolicy.isPermitted(actor.getRole(),
+                order.getStatus().getName(), target.getName())) {
             throw new AuthorizationException(
                     "Role \"%s\" cannot move an order from status \"%s\" to \"%s\""
                             .formatted(actor.getRole().getDbValue(),
-                                    order.getStatus().labelRu(), newStatus.labelRu()));
+                                    order.getStatus().getLabelRu(), target.getLabelRu()));
         }
 
-        switch (newStatus) {
-            case COOKING -> order.startCooking();
-            case READY_FOR_DELIVERY -> order.markReadyForDelivery();
-            case DELIVERING -> {
+        switch (target.getName()) {
+            case "COOKING" -> order.startCooking();
+            case "READY_FOR_DELIVERY" -> order.markReadyForDelivery();
+            case "DELIVERING" -> {
                 Courier courier = eligibleCourierForRestaurant(actor, order.getRestaurantId());
                 order.startDelivery(courier.getId());
             }
-            case COMPLETED -> {
+            case "COMPLETED" -> {
                 Courier courier = requireCourierProfile(actor);
                 if (order.getCourierId() == null || !order.getCourierId().equals(courier.getId())) {
                     throw new IllegalStateException("Only the assigned courier can complete this order");
                 }
                 order.completeDelivery();
             }
-            case CANCELLED -> {
+            case "CANCELLED" -> {
                 boolean isOwner = actor.getRole() == Role.CLIENT && clientRepository
                         .findByIdUser(actor.getId())
                         .map(profile -> profile.getId() == order.getClientId())
@@ -136,8 +138,7 @@ public class OrderService {
                 }
                 order.cancel();
             }
-            case CREATED ->
-                    throw new IllegalStateException("An order cannot be moved back to CREATED");
+            default -> throw new IllegalStateException("Unsupported target status: " + target.getName());
         }
 
         orderRepository.save(order);

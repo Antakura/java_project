@@ -13,12 +13,12 @@ public abstract class OrderAction {
     public static final OrderAction CANCEL_ORDER = new CancelOrder();
 
     private final String name;
-    private final OrderStatus targetStatus;
+    private final String targetStatusName;
     private final String labelRu;
 
-    protected OrderAction(String name, OrderStatus targetStatus, String labelRu) {
+    protected OrderAction(String name, String targetStatusName, String labelRu) {
         this.name = name;
-        this.targetStatus = targetStatus;
+        this.targetStatusName = targetStatusName;
         this.labelRu = labelRu;
     }
 
@@ -26,8 +26,8 @@ public abstract class OrderAction {
         return name;
     }
 
-    public OrderStatus getTargetStatus() {
-        return targetStatus;
+    public String getTargetStatusName() {
+        return targetStatusName;
     }
 
     public String getLabelRu() {
@@ -41,31 +41,31 @@ public abstract class OrderAction {
 
     private static final class StartCooking extends OrderAction {
         private StartCooking() {
-            super("START_COOKING", OrderStatus.COOKING, "Готовится");
+            super("START_COOKING", "COOKING", "Готовится");
         }
     }
 
     private static final class MarkReadyForDelivery extends OrderAction {
         private MarkReadyForDelivery() {
-            super("MARK_READY_FOR_DELIVERY", OrderStatus.READY_FOR_DELIVERY, "Готов к доставке");
+            super("MARK_READY_FOR_DELIVERY", "READY_FOR_DELIVERY", "Готов к доставке");
         }
     }
 
     private static final class StartDelivery extends OrderAction {
         private StartDelivery() {
-            super("START_DELIVERY", OrderStatus.DELIVERING, "Забрал заказ");
+            super("START_DELIVERY", "DELIVERING", "Забрал заказ");
         }
     }
 
     private static final class CompleteDelivery extends OrderAction {
         private CompleteDelivery() {
-            super("COMPLETE_DELIVERY", OrderStatus.COMPLETED, "Доставлен");
+            super("COMPLETE_DELIVERY", "COMPLETED", "Доставлен");
         }
     }
 
     private static final class CancelOrder extends OrderAction {
         private CancelOrder() {
-            super("CANCEL_ORDER", OrderStatus.CANCELLED, "Отменить заказ");
+            super("CANCEL_ORDER", "CANCELLED", "Отменить заказ");
         }
     }
 }

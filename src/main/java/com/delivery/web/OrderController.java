@@ -3,7 +3,6 @@ package com.delivery.web;
 import com.delivery.model.Client;
 import com.delivery.model.Order;
 import com.delivery.model.OrderItem;
-import com.delivery.model.OrderStatus;
 import com.delivery.model.Product;
 import com.delivery.model.Restaurant;
 import com.delivery.model.Role;
@@ -87,13 +86,7 @@ public class OrderController {
     public void updateStatus(Context ctx) {
         long orderId = pathId(ctx, "id");
         StatusUpdateRequest request = ctx.bodyAsClass(StatusUpdateRequest.class);
-        OrderStatus newStatus;
-        try {
-            newStatus = OrderStatus.valueOf(request.status().toUpperCase());
-        } catch (IllegalArgumentException | NullPointerException e) {
-            throw new IllegalArgumentException("Unknown status: " + request.status());
-        }
-        Order order = orderService.updateStatus(orderId, newStatus, currentUserId(ctx));
+        Order order = orderService.updateStatus(orderId, request.status(), currentUserId(ctx));
         ctx.json(toDto(order, requireSession(ctx).getRole()));
     }
 
@@ -111,8 +104,8 @@ public class OrderController {
                 .toList();
 
         List<OrderActionDto> actions = OrderActionPolicy
-                .allowedActions(viewerRole, order.getStatus()).stream()
-                .map(a -> new OrderActionDto(a.getName(), a.getTargetStatus().name(), a.getLabelRu()))
+                .allowedActions(viewerRole, order.getStatus().getName()).stream()
+                .map(a -> new OrderActionDto(a.getName(), a.getTargetStatusName(), a.getLabelRu()))
                 .toList();
 
         return new OrderDto(
@@ -120,7 +113,7 @@ public class OrderController {
                 order.getClientId(), clientName,
                 order.getRestaurantId(), restaurantName,
                 order.getCourierId(),
-                order.getStatus().name(), order.getStatus().labelRu(),
+                order.getStatus().getName(), order.getStatus().getLabelRu(),
                 order.getTotalPrice(),
                 order.getDeliveryAddress(),
                 order.getCreatedAt().toString(),
